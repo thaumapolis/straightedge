@@ -81,20 +81,34 @@ function paper (ctx, view, width, height) {
   ctx.fillRect(0, 0, width, height);
 }
 
-function scaleBar (ctx, view) {
-  const a = view.to({ x: 0, y: 0 });
-  const b = view.to({ x: 5, y: 0 });
-  const y = a.y;
-  ctx.strokeStyle = 'rgba(29,43,54,0.55)';
+/** The corner block a drawing sheet carries: what this is, and what the scale means. */
+function titleBlock (ctx, view, width, height, level, number, total) {
+  const x = 18;
+  const bar = height - 34;
+  ctx.strokeStyle = 'rgba(29,43,54,0.5)';
   ctx.lineWidth = 1.5;
+  const w = Math.min(120, 5 * view.scale);
   ctx.beginPath();
-  ctx.moveTo(a.x, y + 14);
-  ctx.lineTo(a.x + 5 * view.scale, y + 14);
+  ctx.moveTo(x, bar);
+  ctx.lineTo(x + w, bar);
+  for (const t of [0, 1]) {
+    ctx.moveTo(x + t * w, bar - 4);
+    ctx.lineTo(x + t * w, bar + 4);
+  }
   ctx.stroke();
-  ctx.fillStyle = 'rgba(29,43,54,0.6)';
+  ctx.fillStyle = 'rgba(29,43,54,0.62)';
   ctx.font = '11px "DejaVu Sans Mono", monospace';
+  ctx.fillText('5 cm', x, bar - 9);
+  if (height < 340) return;
+  ctx.font = '10.5px "DejaVu Sans Mono", monospace';
+  ctx.fillStyle = 'rgba(29,43,54,0.5)';
+  ctx.fillText('STRAIGHTEDGE', x, height - 16);
+  ctx.fillStyle = 'rgba(29,43,54,0.72)';
+  ctx.fillText(`SHEET ${number} / ${total}`, x, height - 4);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(29,43,54,0.5)';
+  ctx.fillText(level.title.toUpperCase(), width - 18, height - 4);
   ctx.textAlign = 'left';
-  ctx.fillText('5 cm', a.x, y + 30);
 }
 
 /** The engineering symbol for "bolted to the earth": a line and a fan of short strokes. */
@@ -117,7 +131,7 @@ function ground (ctx, at, scale) {
 }
 
 /** A machined link: a capsule with a bore at each end, shaded so it reads as metal. */
-function bar (ctx, a, b, widthPx, label) {
+function bar (ctx, a, b, widthPx) {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const len = Math.hypot(dx, dy);
@@ -148,17 +162,36 @@ function bar (ctx, a, b, widthPx, label) {
     ctx.lineWidth = 1;
     ctx.stroke();
   }
-  if (label !== undefined) {
-    ctx.save();
-    if (dy < 0 || (dy === 0 && dx < 0)) ctx.rotate(Math.PI);
-    ctx.fillStyle = 'rgba(29,43,54,0.62)';
-    ctx.font = `${Math.max(9, Math.min(12, r * 0.8))}px "DejaVu Sans Mono", monospace`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, len / 2, -r - 8);
-    ctx.restore();
-  }
   ctx.restore();
+}
+
+/**
+ * A bar's length, written flat beside it.
+ *
+ * Skipped below 120 px, because a label shorter than its own word looks like a defect, and drawn
+ * with a paper halo, because two bars of the same length meet at a joint and their labels meet
+ * with them.
+ */
+function barLabel (ctx, a, b, text) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  if (Math.hypot(dx, dy) < 120) return;
+  const nx = -dy;
+  const ny = dx;
+  const n = Math.hypot(nx, ny) || 1;
+  const side = ny / n > 0 ? -1 : 1;
+  ctx.font = '11px "DejaVu Sans Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const lx = (a.x + b.x) / 2 + (side * nx * 15) / n;
+  const ly = (a.y + b.y) / 2 + (side * ny * 15) / n;
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(243,238,227,0.9)';
+  ctx.strokeText(text, lx, ly);
+  ctx.fillStyle = 'rgba(29,43,54,0.6)';
+  ctx.fillText(text, lx, ly);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
 }
 
 function pivot (ctx, at, radiusPx, highlight) {
@@ -186,7 +219,7 @@ function pivot (ctx, at, radiusPx, highlight) {
   ctx.stroke();
 }
 
-function ribbon (ctx, view, trace, at, samples) {
+function ribbon (ctx, view, trace, at, samples, solved) {
   for (const stroke of trace.strokes) {
     if (stroke.length < 2) continue;
     ctx.beginPath();
@@ -195,8 +228,8 @@ function ribbon (ctx, view, trace, at, samples) {
       if (i === 0) ctx.moveTo(q.x, q.y);
       else ctx.lineTo(q.x, q.y);
     }
-    ctx.strokeStyle = 'rgba(180,35,42,0.32)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = solved ? 'rgba(180,35,42,0.72)' : 'rgba(180,35,42,0.45)';
+    ctx.lineWidth = solved ? 3.4 : 2.5;
     ctx.stroke();
   }
   // Ink still wet: the stretch of path the pen has just laid down. The slice is chosen by sample
@@ -213,7 +246,7 @@ function ribbon (ctx, view, trace, at, samples) {
       else ctx.lineTo(q.x, q.y);
     }
     ctx.strokeStyle = PEN;
-    ctx.lineWidth = 3.2;
+    ctx.lineWidth = 4.2;
     ctx.lineCap = 'round';
     ctx.stroke();
   }
@@ -230,15 +263,52 @@ function gate (ctx, at, rPx, hit) {
   ctx.beginPath();
   ctx.arc(at.x, at.y, rPx * 0.42, 0, Math.PI * 2);
   ctx.stroke();
-  if (!hit) {
+  if (hit) {
+    ctx.strokeStyle = DONE;
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(at.x - rPx - 5, at.y);
-    ctx.lineTo(at.x + rPx + 5, at.y);
-    ctx.moveTo(at.x, at.y - rPx - 5);
-    ctx.lineTo(at.x, at.y + rPx + 5);
-    ctx.lineWidth = 1;
+    ctx.moveTo(at.x - rPx * 0.42, at.y);
+    ctx.lineTo(at.x - rPx * 0.08, at.y + rPx * 0.34);
+    ctx.lineTo(at.x + rPx * 0.46, at.y - rPx * 0.34);
     ctx.stroke();
+    return;
   }
+  ctx.beginPath();
+  ctx.moveTo(at.x - rPx - 5, at.y);
+  ctx.lineTo(at.x + rPx + 5, at.y);
+  ctx.moveTo(at.x, at.y - rPx - 5);
+  ctx.lineTo(at.x, at.y + rPx + 5);
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+/** The rubber stamp a drawing gets when it is right: one mark, slightly misplaced, in green ink. */
+/** How wide a stamp of this text is, so the sheet can be asked to keep the whole of it on. */
+function stampWidth (ctx, text) {
+  ctx.font = 'bold 21px "DejaVu Sans", sans-serif';
+  return ctx.measureText(text).width + 26;
+}
+
+function stamp (ctx, at, text) {
+  ctx.save();
+  ctx.translate(at.x, at.y);
+  ctx.rotate(-0.09);
+  const w = stampWidth(ctx, text);
+  ctx.strokeStyle = 'rgba(44,122,82,0.85)';
+  ctx.lineWidth = 2.5;
+  roundRect(ctx, -w / 2, -19, w, 38, 7);
+  ctx.stroke();
+  ctx.lineWidth = 1;
+  roundRect(ctx, -w / 2 + 4, -15, w - 8, 30, 4);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(44,122,82,0.92)';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 0, 1);
+  ctx.restore();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
 }
 
 function badge (ctx, at, text, colour) {
@@ -259,15 +329,49 @@ function badge (ctx, at, text, colour) {
  * One frame. `pose` is the current assembly (or the last legal one), `jammed` says whether the
  * crank angle itself is out of reach, and `gateHits` is parallel to level.gates.
  */
-export function draw (ctx, opts) {
-  const { view, width, height, level, rig, pose, trace, at, samples, jammed, crankId, dragIds } = opts;
-  paper(ctx, view, width, height);
-  scaleBar(ctx, view);
+/**
+ * Where on the sheet the stamp goes: the candidate place farthest from the work.
+ *
+ * A stamp placed at the middle of the ribbon landed on a gate and read as a defect. The places are
+ * fixed, and the ones under the legend are dropped while the legend is showing, because a stamp
+ * nobody can read is not a reward.
+ */
+function stampSpot (ctx, view, width, height, trace, gates, text) {
+  const near = [...trace.strokes.flat(), ...gates].map(view.to);
+  const room = width > 1080 ? width - 300 : width;
+  // A stamp wider than the margin it was placed in runs off the paper, which on a 390 px phone cut
+  // the words "LINE SET" in half -- the reward for winning, unreadable. The candidates below are
+  // preferences and the edge of the sheet is the constraint.
+  const half = stampWidth(ctx, text) / 2;
+  const x0 = half + 12;
+  const x1 = Math.max(x0, width - half - 12);
+  const candidates = [
+    { x: room * 0.5, y: height * 0.86 },
+    { x: room * 0.5, y: height * 0.14 },
+    { x: room * 0.16, y: height * 0.24 },
+    { x: room * 0.14, y: height * 0.7 },
+    { x: room * 0.85, y: height * 0.86 },
+  ].map((c) => ({ x: Math.min(x1, Math.max(x0, c.x)), y: c.y }));
+  let best = candidates[0];
+  let bestGap = -1;
+  for (const c of candidates) {
+    const gap = Math.min(400, ...near.map((q) => Math.hypot(q.x - c.x, q.y - c.y)));
+    if (gap > bestGap) {
+      bestGap = gap;
+      best = c;
+    }
+  }
+  return best;
+}
 
-  ribbon(ctx, view, trace, at, samples);
+export function draw (ctx, opts) {
+  const { view, width, height, level, levelNumber, levelsTotal, rig, pose, trace, at, samples, jammed, crankId, dragIds, reach } = opts;
+  paper(ctx, view, width, height);
+
+  ribbon(ctx, view, trace, at, samples, level.gates.length > 0 && level.gates.every((g) => g.hit));
 
   for (const g of level.gates) {
-    gate(ctx, view.to(g), Math.max(11, g.r * view.scale), g.hit);
+    gate(ctx, view.to(g), Math.max(12, reach * view.scale), g.hit);
   }
 
   if (pose === null) {
@@ -298,26 +402,34 @@ export function draw (ctx, opts) {
   }
 
   const tint = jammed ? PEN : undefined;
+  // Labelled last, into this list, because a pivot painted over a length makes it unreadable and
+  // the lengths are the one thing on the paper the player is not allowed to guess.
+  const labels = [];
   for (const part of rig.parts) {
     if (part.kind === 'anchor') continue;
-    const ends = part.kind === 'drive'
-      ? [pose[part.about], pose[part.id]]
+    // A dyad is two bars, one to each of the points that hold it, and painting only the first
+    // leaves its second ground pivot standing on the paper with nothing attached -- which is what
+    // the inversor looked like until the bars were drawn from the constraint and not from the id.
+    const spans = part.kind === 'drive'
+      ? [[part.about, part.id]]
       : part.kind === 'rigid'
-        ? [pose[part.a], pose[part.b]]
-        : [pose[part.a], pose[part.id]];
-    const a = view.to(ends[0]);
-    const b = view.to(ends[1]);
-    const millimetres = Math.round(10 * Math.hypot(ends[1].x - ends[0].x, ends[1].y - ends[0].y));
-    bar(ctx, a, b, Math.max(7, Math.min(13, view.scale * 0.42)), `${millimetres}`);
-    if (tint !== undefined) {
-      ctx.strokeStyle = tint;
-      ctx.lineWidth = 2;
-      ctx.setLineDash([6, 5]);
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
-      ctx.setLineDash([]);
+        ? [[part.a, part.b]]
+        : [[part.a, part.id], [part.b, part.id]];
+    for (const [from, to] of spans) {
+      const a = view.to(pose[from]);
+      const b = view.to(pose[to]);
+      bar(ctx, a, b, Math.max(7, Math.min(13, view.scale * 0.42)));
+      labels.push({ a, b, text: `${Math.hypot(pose[to].x - pose[from].x, pose[to].y - pose[from].y).toFixed(1)} cm` });
+      if (tint !== undefined) {
+        ctx.strokeStyle = tint;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
     }
   }
 
@@ -338,16 +450,19 @@ export function draw (ctx, opts) {
 
   // The crank ring: what to grab to turn the machine by hand.
   const crank = world(crankId);
-  ctx.strokeStyle = 'rgba(180,35,42,0.45)';
+  ctx.strokeStyle = 'rgba(31,95,158,0.5)';
   ctx.lineWidth = 1.5;
   ctx.setLineDash([3, 6]);
   ctx.beginPath();
-  ctx.arc(crank.x, crank.y, 20, 0, Math.PI * 2);
+  ctx.arc(crank.x, crank.y, 21, 0, Math.PI * 2);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  for (const g of level.gates) {
-    if (g.hit) badge(ctx, view.to({ x: g.x, y: g.y - g.r - 0.9 }), 'met', DONE);
+  for (const l of labels) barLabel(ctx, l.a, l.b, l.text);
+
+  if (level.gates.length > 0 && level.gates.every((g) => g.hit)) {
+    stamp(ctx, stampSpot(ctx, view, width, height, trace, level.gates, 'LINE SET'), 'LINE SET');
   }
   if (jammed) badge(ctx, { x: width / 2, y: 26 }, 'the bars cannot reach this angle', PEN);
+  titleBlock(ctx, view, width, height, level, levelNumber, levelsTotal);
 }

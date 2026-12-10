@@ -50,7 +50,6 @@ export const levels = [
     principle: 'A point at a fixed distance from another can only be where two circles agree.',
     brief: 'The pen is welded to the crank, so it can only ever pass a circle around the pivot. Drag the pivot until that circle runs through both gates.',
     helper: 'Turn the crank with the ring, or let it run on its own.',
-    view: { x0: -11, x1: 8, y0: -6.5, y1: 6.5 },
     start: { O: { x: -6.5, y: -1.5 } },
     solution: { O: { x: 1.5, y: 0.5 } },
     // Both gates are points of the solved pen circle, 4.8 cm apart: close enough that two
@@ -74,7 +73,6 @@ export const levels = [
     principle: 'Move a pivot and the coupler point trades its circle for a curve no compass draws.',
     brief: 'Two bars hang from the second pivot and hold the coupler. Place that pivot so the ribbon crosses all three gates. Grashof tells you whether the crank can turn at all.',
     helper: 'The crank turns all the way only while shortest + longest stays under the other two.',
-    view: { x0: -4.5, x1: 8.5, y0: -2.5, y1: 6.5 },
     start: { O2: { x: 2.2, y: 3.4 } },
     solution: { O2: { x: 4.6, y: 0 } },
     gates: [{ x: 3.15, y: 4.1 }, { x: -0.08, y: 3.5 }, { x: -0.83, y: 1.18 }],
@@ -95,10 +93,9 @@ export const levels = [
   {
     id: 'nearly-straight',
     title: 'Nearly straight',
-    principle: 'A four-bar can be made to run almost true -- and almost is a number you can measure.',
+    principle: 'A four-bar can be made to run almost true – and almost is a number you can measure.',
     brief: 'The same four bars, but the pen is on the coupler and the gates lie along a rule. Park the ribbon on the rule and read how far off true it really is.',
     helper: 'The deviation printed below is measured over the gates, not over the whole path.',
-    view: { x0: -6.5, x1: 8.5, y0: -1.5, y1: 9.5 },
     start: { O2: { x: 4.4, y: 2.0 } },
     solution: { O2: { x: 6.0, y: 0 } },
     gates: [{ x: -1.42, y: 1.11 }, { x: -0.63, y: 2.25 }, { x: 0.52, y: 3.91 }],
@@ -124,7 +121,6 @@ export const levels = [
     principle: 'Invert a circle that passes through the centre and what comes out is exactly straight.',
     brief: 'Peaucellier\'s cell: two long links, a rhombus, and a crank whose circle must run through O. Slide C and the ruled line it draws moves. Put that line on the gates.',
     helper: 'The line sits at (R^2 - p^2) / 2|OC| from O, which is the only place it can sit.',
-    view: { x0: -6.5, x1: 8.5, y0: -8, y1: 8 },
     start: { C: { x: 1.1, y: 1.1 } },
     solution: { C: { x: 1.7778, y: 0 } },
     // Three gates on the solved line, which is x = (25 - 9) / (2 * 1.7778) = 4.5 exactly.
@@ -139,4 +135,39 @@ export const levels = [
 /** Parts for a level at the given knob positions, plus the mechanism that solves them. */
 export function rigFor (level, knobs) {
   return new Mechanism(level.build(knobs), level.pen);
+}
+
+/**
+ * The patch of paper a level needs, found by drawing it at both its starting and its solved
+ * pivots and taking everything the mechanism reaches.
+ *
+ * Hand-written boxes were tried first and every one of them was off: the rig sat to one side of
+ * a mostly empty sheet, and re-cropping four levels by eye is the kind of number that goes stale
+ * the moment a bar changes length. This is also the clamp on dragging, so a pivot cannot leave
+ * the paper, and both start and solved geometry are inside it by construction.
+ */
+export function viewOf (level) {
+  if (level._view !== undefined) return level._view;
+  const pts = [];
+  for (const knobs of [level.start, level.solution]) {
+    const rig = rigFor(level, knobs);
+    let pose = null;
+    for (let i = 0; i <= 90; i += 1) {
+      pose = rig.solve((2 * Math.PI * i) / 90, pose);
+      if (pose === null) continue;
+      for (const id of Object.keys(pose)) pts.push(pose[id]);
+    }
+    for (const q of rig.trace(180).strokes.flat()) pts.push(q);
+  }
+  for (const g of level.gates) pts.push(g);
+  const xs = pts.map((q) => q.x);
+  const ys = pts.map((q) => q.y);
+  const pad = Math.max(0.8, 0.07 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)));
+  level._view = {
+    x0: Math.min(...xs) - pad,
+    x1: Math.max(...xs) + pad,
+    y0: Math.min(...ys) - pad,
+    y1: Math.max(...ys) + pad,
+  };
+  return level._view;
 }

@@ -187,5 +187,37 @@ console.log('\n== a coupler point is welded, not tied ==');
     Math.abs(radii[0] - Math.hypot(1, 1)) < 1e-12, `r ${radii[0].toFixed(6)} against sqrt(2)`);
 }
 
+console.log('\n== a jam still puts a machine on the paper ==');
+{
+  // Ground 4, crank 1, coupler and rocker 2 each: 1 + 4 > 2 + 2 so nothing revolves, and the
+  // loop closes only while |A - g1| <= 4, which is cos theta >= 1/8. theta = pi is deep in the
+  // jam, and the page has to show something there rather than an empty sheet.
+  const jam = new Mechanism([anchor(0, 0), anchor(4, 0), drive('A', 'g0', 1.0), dyad('B', 'A', 2.0, 'g1', 2.0, 1)], 'B');
+  const probe = (2 * Math.PI) / 72;
+  ok('the jammed angle really has no pose, so a fallback is all the player would get',
+    jam.solve(Math.PI, null) === null);
+  const back = jam.nearestPose(Math.PI);
+  ok('the nearest angle that assembles is found', back !== null);
+  if (back !== null) {
+    const residual = [Math.abs(Math.hypot(back.B.x - back.A.x, back.B.y - back.A.y) - 2),
+      Math.abs(Math.hypot(back.B.x - 4, back.B.y) - 2)];
+    ok('and it is a pose of this machine, not an invented picture: both bars kept their length',
+      Math.max(...residual) < 1e-9, `worst ${Math.max(...residual).toExponential(1)} cm`);
+    const onCircle = Math.abs(Math.hypot(back.A.x, back.A.y) - 1);
+    let delta = Math.abs(Math.atan2(back.A.y, back.A.x) - Math.PI);
+    delta = Math.min(delta, 2 * Math.PI - delta);
+    // The first legal angle is this far from the jam, and the probes step by `probe`, so the
+    // answer may overshoot the boundary by one step and must not stop short of it.
+    const edge = Math.PI - Math.acos(1 / 8);
+    ok('with the crank still on its circle, within one probe of the closest legal angle',
+      onCircle < 1e-12 && delta >= edge - 1e-9 && delta - edge <= probe,
+      `${delta.toFixed(4)} rad from the jam, boundary at ${edge.toFixed(4)}, probe ${probe.toFixed(4)}`);
+  }
+  // The bars too short to reach at any angle: a fallback that returned a pose here would be the
+  // same lie in the other direction.
+  const impossible = new Mechanism([anchor(0, 0), anchor(9, 0), drive('A', 'g0', 1.0), dyad('B', 'A', 1.0, 'g1', 1.0, 1)], 'B');
+  ok('a rig that never assembles returns nothing rather than a pose', impossible.nearestPose(0) === null);
+}
+
 console.log(`\n${checks - failures}/${checks} mechanism checks passed`);
 if (failures > 0) process.exitCode = 1;

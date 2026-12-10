@@ -13,7 +13,7 @@
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ensureDir, comparePng, goldenDir, listGoldens, readBaseline, shouldUpdate, writeBaseline } from './golden.mjs';
-import { levels } from '../src/levels.js';
+import { levels, viewOf } from '../src/levels.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const shots = path.resolve(process.argv[2] ?? path.join(root, '.tmp/shots'));
@@ -44,8 +44,8 @@ const launchOptions = {
 };
 
 async function openBrowser (pw) {
-  const engine = pw[ENGINE];
-  if (engine === undefined) throw new Error(`Playwright has no engine named ${ENGINE}`);
+  const engine = pw[ENGINE] ?? pw.default?.[ENGINE];
+  if (engine === undefined) throw new Error(`Playwright exposes no engine named ${ENGINE}`);
   return engine.launch(launchOptions);
 }
 
@@ -73,17 +73,61 @@ async function ink (page) {
     const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
     const seen = new Set();
     let pen = 0;
-    let gate = 0;
     for (let i = 0; i < data.length; i += 4) {
       const r = data[i];
       const g = data[i + 1];
       const b = data[i + 2];
       seen.add(`${r >> 4},${g >> 4},${b >> 4}`);
       if (r > 120 && r < 215 && g < 90 && b < 100) pen += 1;
-      if (b > 110 && b < 200 && r < 90 && g > 55 && g < 140) gate += 1;
     }
-    return { colours: seen.size, pen, gate, pixels: data.length / 4 };
+    return { colours: seen.size, pen, pixels: data.length / 4 };
   });
+}
+
+/**
+ * Where the page will draw a world point on the canvas, in CSS pixels.
+ *
+ * The check needs this to put a fingertip on a pivot and to look for a gate where one belongs.
+ * It reads the box out of src/levels.js rather than repeating the numbers, so a level re-cropped
+ * for composition moves the check with it instead of silently missing.
+ */
+async function screenOf (page, box, x, y) {
+  return page.evaluate(({ box, x, y }) => {
+    const canvas = document.getElementById('paper');
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    const pad = Math.max(26, Math.min(w, h) * 0.09);
+    const scale = Math.min((w - 2 * pad) / (box.x1 - box.x0), (h - 2 * pad) / (box.y1 - box.y0));
+    const ox = (w - (box.x1 - box.x0) * scale) / 2;
+    const oy = (h - (box.y1 - box.y0) * scale) / 2;
+    return { x: ox + (x - box.x0) * scale, y: oy + (box.y1 - y) * scale, scale };
+  }, { box, x, y });
+}
+
+/**
+ * Ink of one colour family inside a small box at each spot, so "the gate is drawn" is checked at
+ * the gate and not somewhere the same hue happens to appear.
+ */
+async function inkIn (page, spots, kind) {
+  return page.evaluate(({ spots, kind }) => {
+    const canvas = document.getElementById('paper');
+    const dpr = canvas.width / canvas.clientWidth;
+    const ctx = canvas.getContext('2d');
+    const wants = {
+      gate: (r, g, b) => (b > 100 && r < 110 && g > 40 && g < 150) || (g > 100 && r < 110 && b > 60 && b < 150),
+      pen: (r, g, b) => r > 120 && r < 215 && g < 90 && b < 100,
+      // Steel is cool grey and paper is warm, so blue-green above red is the bar and not the sheet.
+      steel: (r, g, b) => r > 120 && g > 130 && b > r + 6 && b - r < 60,
+    };
+    const want = wants[kind];
+    return spots.map((spot) => {
+      const r = Math.round(22 * dpr);
+      const { data } = ctx.getImageData(Math.round(spot.x * dpr) - r, Math.round(spot.y * dpr) - r, 2 * r, 2 * r);
+      let hits = 0;
+      for (let i = 0; i < data.length; i += 4) if (want(data[i], data[i + 1], data[i + 2])) hits += 1;
+      return hits;
+    });
+  }, { spots, kind });
 }
 
 async function rectOf (page, selector) {
@@ -98,9 +142,9 @@ async function rectOf (page, selector) {
 async function frame (page, name) {
   const current = path.join(shots, `${name}.png`);
   await page.screenshot({ path: current });
-  const baseline = readBaseline(goldens, name);
+  const baseline = readBaseline(goldens, `${name}.png`);
   if (RECORD) {
-    writeBaseline(goldens, name, await page.screenshot());
+    writeBaseline(goldens, `${name}.png`, await page.screenshot());
     note(`recorded ${name}.png`);
     return;
   }
@@ -112,16 +156,24 @@ async function frame (page, name) {
   ok(`${name}: matches its baseline`, bad === null, bad ?? undefined);
 }
 
-const pw = await import(process.env.PLAYWRIGHT_ENTRY ?? 'playwright');
+// An absolute path is not a valid ESM specifier on its own, and playwright-core's index hands
+// its engines out on `default` because it is CommonJS.
+const entry = process.env.PLAYWRIGHT_ENTRY;
+const pw = await import(entry ? (entry.startsWith('/') ? pathToFileURL(entry).href : entry) : 'playwright');
 ensureDir(shots);
-if (!RECORD && listGoldens(goldens).length === 0) {
-  console.log('FAIL no golden baselines committed; the picture is the point of this layer');
-  process.exitCode = 1;
+// Without baselines this layer would compare nothing and still print a pass, so the absence is
+// itself a failed check and the run stops there.
+const baselines = listGoldens(goldens);
+let blocked = false;
+if (!RECORD && baselines.length === 0) {
+  ok('golden baselines exist to compare against', false,
+    `nothing in ${path.relative(root, goldens)} -- record with UPDATE_GOLDEN=1 and look at every frame`);
+  blocked = true;
 } else {
-  console.log(`engine ${ENGINE}, page index.html, ${RECORD ? 'recording' : 'comparing'} ${listGoldens(goldens).length || 'new'} baselines`);
+  console.log(`engine ${ENGINE}, page index.html, ${RECORD ? 'recording' : `comparing ${baselines.length}`} baselines`);
 }
 
-if (process.exitCode !== 1) {
+if (!blocked) {
   const browser = await openBrowser(pw);
 
   // ---- desktop: onboarding, then the machine ----
@@ -149,7 +201,12 @@ if (process.exitCode !== 1) {
     const painted = await ink(page);
     ok('the canvas is drawn on', painted.colours > 40, `${painted.colours} distinct tones`);
     ok('the pen ribbon is crimson on the paper', painted.pen > 200, `${painted.pen} pen pixels`);
-    ok('the gates are drawn', painted.gate > 60, `${painted.gate} gate pixels`);
+    const gateSpots = await Promise.all(
+      levels[0].gates.map((g) => screenOf(page, viewOf(levels[0]), g.x, g.y)),
+    );
+    const gateInk = await inkIn(page, gateSpots, 'gate');
+    ok('a gate is painted at every gate position', gateInk.every((n) => n > 20),
+      `ink at the ${gateInk.length} gates: ${gateInk.join(', ')} pixels`);
 
     console.log('\n== dragging a dashed pivot moves the ground pin ==');
     const before = await page.evaluate(() => window.straightedge.state());
@@ -157,18 +214,8 @@ if (process.exitCode !== 1) {
     ok('level one starts unsolved, so there is something to do', !before.solved,
       `${before.hits.filter(Boolean).length} of ${before.gates} gates met`);
 
-    const pivotScreen = await page.evaluate(() => {
-      const box = { x0: -11, x1: 8, y0: -6.5, y1: 6.5 };
-      const canvas = document.getElementById('paper');
-      const w = canvas.clientWidth;
-      const h = canvas.clientHeight;
-      const pad = Math.max(26, Math.min(w, h) * 0.09);
-      const scale = Math.min((w - 2 * pad) / (box.x1 - box.x0), (h - 2 * pad) / (box.y1 - box.y0));
-      const ox = (w - (box.x1 - box.x0) * scale) / 2;
-      const oy = (h - (box.y1 - box.y0) * scale) / 2;
-      const k = window.straightedge.state().knobs.O;
-      return { x: ox + (k.x - box.x0) * scale, y: oy + (box.y1 - k.y) * scale };
-    });
+    const first = levels[0];
+    const pivotScreen = await screenOf(page, viewOf(first), knob.x, knob.y);
     const box = await page.evaluate(() => {
       const r = document.getElementById('paper').getBoundingClientRect();
       return { x: r.x, y: r.y };
@@ -180,33 +227,33 @@ if (process.exitCode !== 1) {
     const dragged = await page.evaluate(() => window.straightedge.state());
     ok('the knob followed the pointer', Math.hypot(dragged.knobs.O.x - knob.x, dragged.knobs.O.y - knob.y) > 1.5,
       `pivot moved ${(10 * Math.hypot(dragged.knobs.O.x - knob.x, dragged.knobs.O.y - knob.y)).toFixed(0)} mm`);
-    ok('and the readout is still honest about the reach', /pen stays 3\.50 cm/.test(dragged.readout.join(' ')),
+    ok('and the readout still reports the reach that makes it a circle', /pen stays: 3\.50 cm from the pivot/.test(dragged.readout.join(' ')),
       dragged.readout.join(' | '));
+    // Park the crank before the frame, keeping the pivot this check just dragged. The auto-turn
+    // is driven by the wall clock, so a frame taken mid-turn is a different picture on a loaded
+    // runner -- which is how this baseline failed once and passed the next run unchanged.
+    await page.evaluate((knobs) => window.straightedge.pose({ level: 'first-swing', knobs, theta: 0.55, playing: false }), dragged.knobs);
     await frame(page, 'desktop-level1-dragged');
 
     console.log('\n== grabbing the crank turns the machine by hand ==');
     await page.evaluate(() => window.straightedge.pose({ level: 'first-swing', theta: 0, playing: true }));
-    const handle = await page.evaluate(() => {
-      const canvas = document.getElementById('paper');
-      const w = canvas.clientWidth;
-      const h = canvas.clientHeight;
-      const box = { x0: -11, x1: 8, y0: -6.5, y1: 6.5 };
-      const pad = Math.max(26, Math.min(w, h) * 0.09);
-      const scale = Math.min((w - 2 * pad) / (box.x1 - box.x0), (h - 2 * pad) / (box.y1 - box.y0));
-      const ox = (w - (box.x1 - box.x0) * scale) / 2;
-      const oy = (h - (box.y1 - box.y0) * scale) / 2;
-      const pivot = window.straightedge.state().knobs.O;
-      // theta 0 puts the crank handle one radius along +x from the pivot, and the radius is 2.2.
-      return { x: ox + (pivot.x + 2.2 - box.x0) * scale, y: oy + (box.y1 - pivot.y) * scale };
-    });
+    // pose() puts the pivot back where the level starts, so the handle is measured from there and
+    // not from the pivot the last check dragged to.
+    const parked = await page.evaluate(() => window.straightedge.state().knobs.O);
+    const crankRadius = first.build(first.start).find((part) => part.kind === 'drive').radius;
+    const handle = await screenOf(page, viewOf(first), parked.x + crankRadius, parked.y);
+    const pivotSpot = await screenOf(page, viewOf(first), parked.x, parked.y);
     await page.mouse.move(box.x + handle.x, box.y + handle.y);
     await page.mouse.down();
-    await page.mouse.move(box.x + handle.x, box.y + handle.y - 90, { steps: 6 });
+    // Take the handle to directly above the pivot, one crank radius away: that pose is 90 deg by
+    // definition, so the angle read back is a measurement and not a tolerance around a guess.
+    await page.mouse.move(box.x + pivotSpot.x, box.y + pivotSpot.y - crankRadius * pivotSpot.scale, { steps: 8 });
     await page.mouse.up();
     const scrubbed = await page.evaluate(() => window.straightedge.state());
     ok('the crank stopped auto-turning when grabbed', scrubbed.playing === false, `playing ${scrubbed.playing}`);
-    ok('and the handle dragged the crank round', Math.abs(scrubbed.theta - Math.PI / 2) < 0.35,
-      `theta ${(scrubbed.theta * 180 / Math.PI).toFixed(0)} deg, expected about 90`);
+    ok('and the handle dragged the crank to the angle under the finger',
+      Math.abs(scrubbed.theta - Math.PI / 2) < 0.05,
+      `theta ${(scrubbed.theta * 180 / Math.PI).toFixed(1)} deg, expected 90.0`);
 
     console.log('\n== every level is winnable through the real geometry ==');
     // The solutions come from src/levels.js, the same table the page is built from, so a level
@@ -220,6 +267,13 @@ if (process.exitCode !== 1) {
         `${won.hits.filter(Boolean).length} of ${won.gates} gates met`);
       ok(`${lv.id}: the ribbon is on the paper`, won.covered > 0.4,
         `${Math.round(100 * won.covered)}% of the turn assembles`);
+      if (lv.readout === 'inversor') {
+        // The inverse of a circle through the centre of inversion is a line exactly, so a solved
+        // sheet has to be able to say so in its own units -- and the number has to be huge.
+        const ratio = /off true: 1 part in ([\d,]+)/.exec(won.readout.join(' '));
+        ok('inversor: the readout reports the straightness it measured',
+          ratio !== null && Number(ratio[1].replace(/,/g, '')) > 1e9, won.readout.join(' | '));
+      }
       await frame(page, `desktop-${lv.id}`);
     }
 
@@ -227,12 +281,25 @@ if (process.exitCode !== 1) {
     const jammed = await page.evaluate(() => {
       const s = window.straightedge;
       s.pose({ level: 'inversor', knobs: { C: { x: 1.1, y: 1.1 } }, theta: Math.PI });
-      return s.state();
+      return { state: s.state(), drawing: s.drawing() };
     });
-    ok('the crank does reach an angle it cannot assemble at', jammed.covered < 0.99,
-      `${Math.round(100 * jammed.covered)}% of the turn assembles`);
-    const jamInk = await ink(page);
-    ok('the frame is not blank while jammed', jamInk.colours > 40, `${jamInk.colours} distinct tones`);
+    ok('the crank does reach an angle it cannot assemble at', jammed.state.covered < 0.99,
+      `${Math.round(100 * jammed.state.covered)}% of the turn assembles`);
+    ok('the frame still draws a machine, at the nearest angle that assembles',
+      jammed.drawing.posed && jammed.drawing.jammed,
+      `posed ${jammed.drawing.posed}, jammed ${jammed.drawing.jammed}`);
+    // Steel where each joint stands. A whole-frame tone count passed this frame while nothing of
+    // the rig was drawn, because paper, grid and gates have far more than forty tones between them.
+    const joints = await Promise.all(Object.values(jammed.drawing.pose)
+      .map((q) => screenOf(page, jammed.drawing.box, q.x, q.y)));
+    const steel = await inkIn(page, joints, 'steel');
+    ok('steel is drawn at every joint on the paper', steel.every((h) => h > 10),
+      `worst ${Math.min(...steel)} steel pixels across ${joints.length} joints`);
+    // The same frame is where the readout used to print a straightness ratio for a pen that was
+    // tracing a circle: the swing is the honest number until the line exists.
+    const said = jammed.state.readout.join(' ');
+    ok('and the readout claims no line while the pen is still on a circle',
+      !said.includes('off true') && said.includes('not a line yet'), said);
     await frame(page, 'desktop-jam');
 
     await context.close();
@@ -277,10 +344,25 @@ if (process.exitCode !== 1) {
     const canvas = await rectOf(page, '#paper');
     ok('the drawing still has room to be seen', canvas !== null && canvas.w > viewport.width * 0.8
       && canvas.h > Math.min(viewport.height * 0.45, 300), `${Math.round(canvas?.w ?? 0)}x${Math.round(canvas?.h ?? 0)}`);
+    // Same parking as the desktop frame: the ink and the golden are then both of one pose, and a
+    // re-run on a busy machine compares against the same picture.
+    await page.evaluate(() => window.straightedge.pose({ level: 'first-swing', theta: 0.55, playing: false }));
     const painted = await ink(page);
     ok('the phone paints the mechanism too', painted.colours > 40 && painted.pen > 100,
       `${painted.colours} tones, ${painted.pen} pen pixels`);
     await frame(page, `phone-${name}-play`);
+
+    // The winning sheet on a phone, which the play frame above cannot show: the stamp only appears
+    // once every gate is met, and a stamp is the widest thing the page paints. This is where a
+    // 390 px sheet used to cut "LINE SET" in half, and a golden set only pins what it covers.
+    const won = levels.find((l) => l.readout === 'inversor');
+    await page.evaluate((s) => window.straightedge.pose(s), {
+      level: won.id, knobs: won.solution, theta: 0.79, playing: false,
+    });
+    const stamped = await page.evaluate(() => window.straightedge.state());
+    ok(`the phone shows a won sheet too`, stamped.solved,
+      `${stamped.hits.filter(Boolean).length} of ${stamped.gates} gates met`);
+    await frame(page, `phone-${name}-won`);
     await context.close();
   }
 

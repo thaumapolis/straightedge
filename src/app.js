@@ -6,7 +6,7 @@
  * is the whole sweep of the path rather than whatever the frame rate happened to sample. That is
  * what lets a headless check pose the machine and get a picture it can compare against.
  */
-import { levels, rigFor, GATE_REACH } from './levels.js';
+import { levels, rigFor, viewOf, GATE_REACH } from './levels.js';
 import { draw, viewport } from './draw.js';
 import { summary } from './measure.js';
 
@@ -27,6 +27,8 @@ const els = {
   reset: document.getElementById('reset'),
   next: document.getElementById('next'),
   help: document.getElementById('help'),
+  principle: document.getElementById('principle'),
+  helper: document.getElementById('helper'),
   welcome: document.getElementById('welcome'),
   start: document.getElementById('start'),
 };
@@ -40,6 +42,7 @@ const state = {
   solved: new Set(),
   pointer: null,
   lastPose: null,
+  drawn: { pose: null, jammed: false },
   hits: [],
 };
 
@@ -65,6 +68,8 @@ function rebuild () {
 function paintChrome () {
   els.levelName.textContent = `— ${level().title}`;
   els.brief.textContent = level().brief;
+  els.principle.textContent = level().principle;
+  els.helper.textContent = level().helper;
   for (const button of els.levels.children) {
     const on = button.dataset.level === level().id;
     button.setAttribute('aria-current', String(on));
@@ -93,7 +98,7 @@ function fit () {
   els.canvas.width = Math.round(size.w * dpr);
   els.canvas.height = Math.round(size.h * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  view = viewport(level().view, size.w, size.h, Math.max(26, Math.min(size.w, size.h) * 0.09));
+  view = viewport(viewOf(level()), size.w, size.h, Math.max(26, Math.min(size.w, size.h) * 0.09));
 }
 
 function render () {
@@ -101,7 +106,10 @@ function render () {
   const jammed = pose === null;
   if (pose !== null) state.lastPose = pose;
   // A jam keeps the rig where it was last legal and paints it red, rather than emptying the
-  // canvas at exactly the moment the bars have something to say.
+  // canvas at exactly the moment the bars have something to say. A level that has never assembled
+  // has no last legal pose to fall back on, so it takes the nearest angle that does.
+  else if (state.lastPose === null) state.lastPose = rig.nearestPose(state.theta);
+  state.drawn = { pose: state.lastPose, jammed };
   draw(ctx, {
     view,
     width: size.w,
@@ -115,6 +123,9 @@ function render () {
     jammed,
     crankId: rig.driveId,
     dragIds: dragIds(),
+    reach: GATE_REACH,
+    levelNumber: state.index + 1,
+    levelsTotal: levels.length,
   });
 }
 
@@ -186,7 +197,7 @@ els.canvas.addEventListener('pointermove', (e) => {
     return;
   }
   const w = view.from(q);
-  const box = level().view;
+  const box = viewOf(level());
   const inset = 0.5;
   state.knobs[state.pointer.knob] = {
     x: Math.max(box.x0 + inset, Math.min(box.x1 - inset, w.x)),
@@ -265,6 +276,10 @@ window.straightedge = {
     fit();
     render();
   },
+  /** What the last frame drew, in centimetres: the pose it used and the paper it mapped it onto. */
+  drawing () {
+    return { posed: state.drawn.pose !== null, jammed: state.drawn.jammed, box: viewOf(level()), pose: state.drawn.pose };
+  },
   state () {
     return {
       level: level().id,
@@ -275,6 +290,8 @@ window.straightedge = {
       hits: state.hits.slice(),
       gates: level().gates.length,
       strokes: trace.strokes.length,
+      posed: state.drawn.pose !== null,
+      jammed: state.drawn.jammed,
       covered: trace.strokes.reduce((a, s) => a + s.length, 0) / (SAMPLES + 1),
       readout: [...els.readout.children].map((n) => n.textContent),
       brief: els.brief.textContent,

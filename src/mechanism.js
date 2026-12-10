@@ -195,6 +195,25 @@ export class Mechanism {
         strokes[0][0].y - strokes[0][strokes[0].length - 1].y) < 1e-9;
     return { strokes, closed };
   }
+
+  /**
+   * The pose at the legal crank angle nearest `theta`, or null when no angle assembles.
+   *
+   * The page needs this on a level whose very first frame is jammed, where there is no last legal
+   * pose to keep on the paper and a blank sheet reads as a broken page rather than as a jam. The
+   * probes go outwards both ways and each is solved from the declared branch -- the same restart
+   * `trace` uses across a dead centre -- so a fallback is a pose the ribbon itself is drawn from.
+   */
+  nearestPose (theta, probes = 72) {
+    for (let k = 1; k <= probes; k += 1) {
+      const spread = (2 * Math.PI * k) / probes;
+      for (const a of [theta + spread, theta - spread]) {
+        const pose = this.solve(a, null);
+        if (pose !== null) return pose;
+      }
+    }
+    return null;
+  }
 }
 
 /**

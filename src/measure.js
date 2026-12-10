@@ -130,6 +130,13 @@ export function summary (level, rig, trace, samples) {
       const hi = Math.max(...xs);
       const half = (hi - lo) / 2;
       const mid = (lo + hi) / 2;
+      // A ratio between two numbers of the same size is not a measurement of straightness. Until
+      // the swing has collapsed to a hundredth of the reach the pen is on a circle, so the line
+      // says so plainly and gives the swing -- the number the player is trying to shrink.
+      if (half > 0.01 * Math.abs(mid)) {
+        lines.push({ label: 'pen x', value: `swings ${(2 * half).toFixed(2)} cm, not a line yet` });
+        break;
+      }
       lines.push({ label: 'pen x', value: `${mid.toFixed(4)} cm` });
       lines.push({
         label: 'off true',
