@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>Straightedge — no straight edge in this box</title>
+<style>
+  :root {
+    --paper: #f3eee3;
+    --ink: #1d2b36;
+    --ink-soft: rgba(29, 43, 54, 0.66);
+    --sheet: rgba(255, 252, 245, 0.92);
+    --line: rgba(29, 43, 54, 0.22);
+    --pen: #b4232a;
+    --gate: #1f5f9e;
+    --done: #2c7a52;
+    --tap: 44px;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: var(--paper);
+    color: var(--ink);
+    font: 15px/1.45 "DejaVu Sans", system-ui, sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  #sheet {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+  }
+
+  header, footer {
+    background: var(--sheet);
+    border-block: 1px solid var(--line);
+    padding: 8px max(12px, env(safe-area-inset-left)) 8px max(12px, env(safe-area-inset-right));
+  }
+
+  header { border-top: 0; padding-top: max(8px, env(safe-area-inset-top)); }
+  footer { border-bottom: 0; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+
+  .row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+
+  h1 {
+    margin: 0;
+    font-size: 17px;
+    letter-spacing: 0.01em;
+  }
+
+  h1 span { color: var(--ink-soft); font-weight: 400; font-size: 14px; }
+
+  #brief { margin: 2px 0 0; max-width: 74ch; color: var(--ink-soft); }
+
+  #stage { position: relative; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+  #readout {
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+    font: 12.5px/1.5 "DejaVu Sans Mono", ui-monospace, monospace;
+    color: var(--ink-soft);
+    margin-top: 4px;
+  }
+
+  #readout b { color: var(--ink); font-weight: 400; }
+
+  .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  button {
+    font: inherit;
+    color: var(--ink);
+    background: #fffdf8;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    min-height: var(--tap);
+    padding: 0 14px;
+    cursor: pointer;
+  }
+
+  button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  button:disabled { opacity: 0.45; cursor: default; }
+
+  .levels { display: flex; gap: 6px; flex-wrap: wrap; }
+
+  .levels button { min-width: var(--tap); padding: 0 10px; font-size: 13px; }
+  .levels button[data-solved="true"] { border-color: var(--done); box-shadow: inset 0 0 0 1px var(--done); }
+  .levels button[aria-current="true"] { background: var(--ink); color: var(--paper); }
+
+  .spacer { flex: 1 1 auto; }
+
+  #help { min-width: var(--tap); padding: 0 12px; }
+
+  #welcome {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 18px;
+    background: rgba(29, 43, 54, 0.42);
+    z-index: 3;
+  }
+
+  #welcome[hidden] { display: none; }
+
+  .card {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 20px 22px;
+    max-width: 34rem;
+    box-shadow: 0 18px 44px rgba(20, 28, 36, 0.34);
+  }
+
+  .card h2 { margin: 0 0 8px; font-size: 20px; }
+  .card p { margin: 0 0 10px; }
+  .card p:last-of-type { margin-bottom: 16px; }
+  .card strong { color: var(--pen); font-weight: 400; }
+  .card .go { width: 100%; min-height: 48px; font-size: 16px; background: var(--ink); color: var(--paper); }
+  .card ul { margin: 0 0 12px; padding-left: 20px; color: var(--ink-soft); }
+  .card li { margin: 3px 0; }
+
+  @media (max-height: 520px) {
+    #brief { display: none; }
+    .card { padding: 14px 16px; }
+    .card h2 { font-size: 17px; }
+    .card p, .card li { font-size: 13.5px; }
+  }
+</style>
+</head>
+<body>
+<div id="sheet">
+  <header>
+    <div class="row">
+      <h1>Straightedge <span id="level-name"></span></h1>
+      <span class="spacer"></span>
+      <button id="help" type="button" aria-label="What am I looking at?">?</button>
+    </div>
+    <p id="brief"></p>
+  </header>
+
+  <div id="stage"><canvas id="paper" aria-label="The mechanism and the path its pen draws"></canvas></div>
+
+  <footer>
+    <div class="controls">
+      <div class="levels" id="levels" role="group" aria-label="Levels"></div>
+      <span class="spacer"></span>
+      <button id="turn" type="button" aria-pressed="true">Turn: on</button>
+      <button id="reset" type="button">Reset pivots</button>
+      <button id="next" type="button" disabled>Next level</button>
+    </div>
+    <div id="readout"></div>
+  </footer>
+</div>
+
+<div id="welcome">
+  <div class="card">
+    <h2>No straight edge in this box.</h2>
+    <p>You have metal bars of fixed length, pivots you can place, and one crank. The <strong>red pen</strong> is bolted to the moving parts and paints wherever it goes.</p>
+    <ul>
+      <li>Drag the ring on the <strong>crank</strong> to turn the machine by hand, or leave it running.</li>
+      <li>Drag a <strong>dashed pivot</strong> to move a ground pin. Every bar keeps its length, so the path changes shape instead of the bars bending.</li>
+      <li>Land the painted ribbon on every <strong>blue gate</strong> to set the line.</li>
+    </ul>
+    <p>Four levels. The first is a circle. The last one draws a line that is <em>exactly</em> straight, and the page prints the number that proves it.</p>
+    <button class="go" id="start" type="button">Start with the first level</button>
+  </div>
+</div>
+
+<script type="module" src="src/app.js"></script>
+</body>
+</html>
