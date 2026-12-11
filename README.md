@@ -52,6 +52,7 @@ Honest limitations:
 - **Held sideways, the controls move to a rail down the right so the paper keeps the short axis.** Measured with the rack open on the full 14.13 x 11.77 cm sheet: 28.0 px to the centimetre on an 844x390 phone against 27.6 held upright and 44.2 on a desktop. Sideways it was 12.3 before the rail. The tightest case is a 667x375 phone at 22.7, and the arrival card there drops its closing sentence rather than overflow the screen.
 - **Short bars carry no length label.** Below 120 px a number is wider than the bar it names, which reads as a defect rather than as information.
 - **Level 3 is straight to one part in a thousand and says so.** The four bars there were searched for the flattest 4 cm a coupler point offers at these lengths; the exact line is sheet 4's job, and the two sheets are deliberately different claims.
+- **The paper is framed by the travel, not by the curve.** A sheet's view holds every part of the rig at every angle it can reach, in the opening placement *and* the solved one, plus the gates. That is why sheet 1 paints at 35 px per centimetre on a desktop where sheet 2 paints at 52: sheet 1 asks for 8 cm of travel, and a rig that ran off the paper mid-drag is a worse game than a small drawing is. Measured 2026-12-11, the pen's whole ribbon adds 0–2% to that box on every sheet, so framing on the curve instead would buy nothing.
 
 ## Build it, run it, check it
 
@@ -63,7 +64,7 @@ To change it, use the pinned toolchain ([Nix](https://nixos.org/download.html), 
 $ nix develop                  # node, esbuild, Playwright, Chromium, a fixed font set
 $ node tools/build.mjs         # regenerates index.html from src/
 $ bash tools/check.sh          # geometry suite + generated-page freshness, no browser
-$ bash tools/check.sh --browser # also drives the built page and its nineteen golden frames
+$ bash tools/check.sh --browser # also drives the built page and its twenty golden frames
 ```
 
 `index.html` is checked byte-for-byte against a fresh build from `src/`, so a stale generated page is a build failure rather than a preview that quietly shows somebody else's linkage. The browser layer drives the *built* file and refuses to run without baselines: a layer that compares nothing and reports green is worse than no layer.

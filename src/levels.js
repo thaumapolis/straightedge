@@ -54,7 +54,7 @@ export const levels = [
     id: 'first-swing',
     title: 'First swing',
     principle: 'A point at a fixed distance from another can only be where two circles agree.',
-    brief: 'The pen is welded to the crank, so it can only ever pass a circle around the pivot. Drag the pivot until that circle runs through both gates.',
+    brief: 'The pen is welded to the crank, so it can only ever pass a circle around the pivot. Drag the hatched pivot until the circle meets both gates.',
     helper: 'Turn the crank with the ring, or let it run on its own.',
     start: { O: { x: -6.5, y: -1.5 } },
     solution: { O: { x: 1.5, y: 0.5 } },
