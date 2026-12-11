@@ -311,18 +311,39 @@ function stamp (ctx, at, text) {
   ctx.textBaseline = 'alphabetic';
 }
 
-function badge (ctx, at, text, colour) {
+/**
+ * A flag with white on red, wrapped to fit the paper, returning the height it took.
+ *
+ * The overflow badge is a whole sentence, and on a 390 px phone it came out wider than the screen:
+ * the ends of the words were simply cut off, which is the worst possible way to deliver an
+ * explanation. Wrapping beats shortening it into a riddle.
+ */
+function badge (ctx, at, text, colour, maxWidth = Infinity) {
   ctx.font = '13px "DejaVu Sans", sans-serif';
-  const w = ctx.measureText(text).width + 18;
+  const lines = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    const trial = line === '' ? word : `${line} ${word}`;
+    if (line !== '' && ctx.measureText(trial).width + 18 > maxWidth) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = trial;
+    }
+  }
+  lines.push(line);
+  const w = Math.min(maxWidth, Math.max(...lines.map((l) => ctx.measureText(l).width)) + 18);
+  const h = 24 + (lines.length - 1) * 17;
   ctx.fillStyle = colour;
-  roundRect(ctx, at.x - w / 2, at.y - 12, w, 24, 5);
+  roundRect(ctx, at.x - w / 2, at.y - 12, w, h, 5);
   ctx.fill();
   ctx.fillStyle = '#f7f3ea';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, at.x, at.y + 1);
+  lines.forEach((l, i) => ctx.fillText(l, at.x, at.y + 1 + i * 17));
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
+  return h;
 }
 
 /**
@@ -336,7 +357,7 @@ function badge (ctx, at, text, colour) {
  * fixed, and the ones under the legend are dropped while the legend is showing, because a stamp
  * nobody can read is not a reward.
  */
-function stampSpot (ctx, view, width, height, trace, gates, text) {
+function stampSpot (ctx, view, width, height, trace, gates, text, paper) {
   const near = [...trace.strokes.flat(), ...gates].map(view.to);
   const room = width > 1080 ? width - 300 : width;
   // A stamp wider than the margin it was placed in runs off the paper, which on a 390 px phone cut
@@ -352,9 +373,16 @@ function stampSpot (ctx, view, width, height, trace, gates, text) {
     { x: room * 0.14, y: height * 0.7 },
     { x: room * 0.85, y: height * 0.86 },
   ].map((c) => ({ x: Math.min(x1, Math.max(x0, c.x)), y: c.y }));
-  let best = candidates[0];
+  // On a level with a stated sheet the stamp belongs inside it, where the drawing is.
+  const spots = paper === null || paper === undefined
+    ? candidates
+    : candidates.map((c) => ({
+      x: Math.min(paper.x + paper.w - half - 8, Math.max(paper.x + half + 8, c.x)),
+      y: Math.min(paper.y + paper.h - 26, Math.max(paper.y + 26, c.y)),
+    }));
+  let best = spots[0];
   let bestGap = -1;
-  for (const c of candidates) {
+  for (const c of spots) {
     const gap = Math.min(400, ...near.map((q) => Math.hypot(q.x - c.x, q.y - c.y)));
     if (gap > bestGap) {
       bestGap = gap;
@@ -365,17 +393,36 @@ function stampSpot (ctx, view, width, height, trace, gates, text) {
 }
 
 export function draw (ctx, opts) {
-  const { view, width, height, level, levelNumber, levelsTotal, rig, pose, trace, at, samples, jammed, crankId, dragIds, reach } = opts;
+  const { view, width, height, level, levelNumber, levelsTotal, rig, pose, trace, at, samples, jammed, crankId, dragIds, sheet, off, won, reach } = opts;
   paper(ctx, view, width, height);
 
-  ribbon(ctx, view, trace, at, samples, level.gates.length > 0 && level.gates.every((g) => g.hit));
+  // A level that states a sheet gets the desk drawn around it: the paper is the thing the drawing
+  // has to fit on, so the edge has to be visible while the player is choosing bars.
+  let paperRect = null;
+  if (sheet !== null && sheet !== undefined) {
+    const tl = view.to({ x: sheet.x0, y: sheet.y1 });
+    const br = view.to({ x: sheet.x1, y: sheet.y0 });
+    paperRect = { x: tl.x, y: tl.y, w: br.x - tl.x, h: br.y - tl.y };
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, width, height);
+    ctx.rect(paperRect.x, paperRect.y, paperRect.w, paperRect.h);
+    ctx.fillStyle = 'rgba(29,43,54,0.13)';
+    ctx.fill('evenodd');
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(29,43,54,0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(paperRect.x, paperRect.y, paperRect.w, paperRect.h);
+  }
+
+  ribbon(ctx, view, trace, at, samples, won);
 
   for (const g of level.gates) {
     gate(ctx, view.to(g), Math.max(12, reach * view.scale), g.hit);
   }
 
   if (pose === null) {
-    badge(ctx, { x: width / 2, y: height / 2 }, 'no pose to draw', PEN);
+    badge(ctx, { x: width / 2, y: height / 2 }, 'no pose to draw', PEN, width - 20);
     return;
   }
 
@@ -460,9 +507,18 @@ export function draw (ctx, opts) {
 
   for (const l of labels) barLabel(ctx, l.a, l.b, l.text);
 
-  if (level.gates.length > 0 && level.gates.every((g) => g.hit)) {
-    stamp(ctx, stampSpot(ctx, view, width, height, trace, level.gates, 'LINE SET'), 'LINE SET');
+  if (won) {
+    stamp(ctx, stampSpot(ctx, view, width, height, trace, level.gates, 'LINE SET', paperRect), 'LINE SET');
   }
-  if (jammed) badge(ctx, { x: width / 2, y: 26 }, 'the bars cannot reach this angle', PEN);
+  let flag = 26;
+  if (jammed) {
+    flag += badge(ctx, { x: width / 2, y: flag }, 'the bars cannot reach this angle', PEN, width - 20) + 8;
+  }
+  // The reason a flatter curve is not simply better: it is true of the rig, and the sheet is what
+  // says whether the player can actually draw it. The edge is named because the part that hangs off
+  // usually belongs to a crank angle the player is not looking at.
+  if (off !== undefined && off.cm > 0) {
+    badge(ctx, { x: width / 2, y: flag }, `the rig hangs ${off.cm.toFixed(1)} cm past the ${off.side} edge, so it does not count`, PEN, width - 20);
+  }
   titleBlock(ctx, view, width, height, level, levelNumber, levelsTotal);
 }

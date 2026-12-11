@@ -6,9 +6,9 @@
  * is the whole sweep of the path rather than whatever the frame rate happened to sample. That is
  * what lets a headless check pose the machine and get a picture it can compare against.
  */
-import { levels, rigFor, viewOf, GATE_REACH } from './levels.js';
+import { levels, rigFor, viewOf, offSheetOf, GATE_REACH } from './levels.js';
 import { draw, viewport } from './draw.js';
-import { summary } from './measure.js';
+import { flattest, summary } from './measure.js';
 
 const SAMPLES = 420;
 const TURN_SECONDS = 7;
@@ -23,6 +23,7 @@ const els = {
   brief: document.getElementById('brief'),
   readout: document.getElementById('readout'),
   levels: document.getElementById('levels'),
+  rack: document.getElementById('rack'),
   turn: document.getElementById('turn'),
   reset: document.getElementById('reset'),
   next: document.getElementById('next'),
@@ -44,6 +45,11 @@ const state = {
   lastPose: null,
   drawn: { pose: null, jammed: false },
   hits: [],
+  off: { cm: 0, side: null },
+  won: false,
+  // The flattest curve drawn since the page opened. There is no storage to write a record to, so
+  // this is said out loud rather than kept: it resets with the tab like everything else.
+  best: null,
 };
 
 let rig = null;
@@ -52,7 +58,7 @@ let view = null;
 let size = { w: 0, h: 0 };
 
 const level = () => levels[state.index];
-const dragIds = () => Object.values(level().drag);
+const dragIds = () => Object.values(level().drag ?? {});
 const atSample = () => (state.theta / (2 * Math.PI)) * SAMPLES;
 
 function rebuild () {
@@ -60,7 +66,16 @@ function rebuild () {
   trace = rig.trace(SAMPLES);
   const pts = trace.strokes.flat();
   state.hits = level().gates.map((g) => pts.some((p) => Math.hypot(p.x - g.x, p.y - g.y) <= GATE_REACH));
-  if (state.hits.length > 0 && state.hits.every(Boolean)) state.solved.add(level().id);
+  state.off = offSheetOf(level(), rig);
+  // Gates alone would let a player win with a rig too big to draw, which is the one thing the
+  // sheet exists to forbid.
+  state.won = state.hits.length > 0 && state.hits.every(Boolean) && state.off.cm === 0;
+  if (state.won) state.solved.add(level().id);
+  if (level().rack !== undefined && state.off.cm === 0) {
+    const flat = flattest(pts, 4);
+    if (flat !== null && (state.best === null || flat.deviation < state.best)) state.best = flat.deviation;
+  }
+  paintRack();
   paintReadout();
   paintChrome();
 }
@@ -78,10 +93,84 @@ function paintChrome () {
   els.next.disabled = !state.solved.has(level().id) || state.index === levels.length - 1;
   els.turn.textContent = `Turn: ${state.playing ? 'on' : 'off'}`;
   els.turn.setAttribute('aria-pressed', String(state.playing));
+  els.reset.textContent = level().rack === undefined ? 'Reset pivots' : 'Reset the rack';
+}
+
+/**
+ * The rack: one slider per bar the player is allowed to cut.
+ *
+ * DOM sliders rather than handles painted on the paper, because a range input is a 44 px tap target,
+ * a keyboard target and a labelled control on every platform for free, and the paper is where the
+ * drawing has to breathe. Built when the level changes and only synced after that, so a thumb the
+ * player is holding does not get rebuilt out from under the drag.
+ */
+let rackInputs = [];
+let rackLevel = null;
+
+/**
+ * Make the rack match the level, then the thumbs match the knobs.
+ *
+ * Called from every rebuild rather than from loadLevel alone: the check seam, the level buttons and
+ * the Next button all change levels by different routes, and a rack left standing on the previous
+ * level's bars would be a control wired to the wrong machine.
+ */
+function paintRack () {
+  if (rackLevel !== level()) {
+    rackLevel = level();
+    buildRack();
+  }
+  for (const { knob, input, value } of rackInputs) {
+    const cm = Number(state.knobs[knob.key]);
+    if (document.activeElement !== input) input.value = String(cm);
+    value.textContent = `${cm.toFixed(1)} cm`;
+  }
+}
+
+function buildRack () {
+  const rack = level().rack;
+  rackInputs = [];
+  els.rack.replaceChildren();
+  const wasHidden = els.rack.hidden;
+  els.rack.hidden = rack === undefined;
+  // Showing or hiding the rack changes the footer's height, and the footer's height is the stage's
+  // height: without a re-measure here the canvas box and its backing store disagree, and the whole
+  // drawing is stretched inside a box the pointer maths still believes. The ResizeObserver would
+  // catch up a frame later, which is exactly the kind of wrong that only shows on a level change.
+  if (els.rack.hidden !== wasHidden) fit();
+  if (rack === undefined) return;
+  for (const knob of rack) {
+    const item = document.createElement('div');
+    item.className = 'rack-item';
+    const name = document.createElement('label');
+    const title = document.createElement('span');
+    title.textContent = knob.label;
+    const value = document.createElement('b');
+    name.append(title, value);
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.min = String(knob.min);
+    input.max = String(knob.max);
+    input.step = String(knob.step);
+    input.setAttribute('aria-label', `${knob.label} length in centimetres`);
+    input.addEventListener('input', () => {
+      state.knobs[knob.key] = Number(input.value);
+      state.lastPose = null;
+      rebuild();
+    });
+    item.append(name, input);
+    els.rack.append(item);
+    rackInputs.push({ knob, input, value });
+  }
 }
 
 function paintReadout () {
   const lines = summary(level(), rig, trace, SAMPLES);
+  // The chase needs somewhere to go after the gates are met, so the best curve the sheet has held
+  // this session sits beside the number the player is trying to beat.
+  if (level().rack !== undefined && state.best !== null) {
+    const mm = state.best * 10;
+    lines.push({ label: 'best on this sheet', value: `${mm.toFixed(mm < 1 ? 2 : 1)} mm` });
+  }
   els.readout.replaceChildren(...lines.map((l) => {
     const span = document.createElement('span');
     const key = document.createElement('b');
@@ -91,13 +180,22 @@ function paintReadout () {
   }));
 }
 
+let canvasDpr = 0;
+
 function fit () {
   const rect = els.stage.getBoundingClientRect();
   const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-  size = { w: Math.max(1, Math.round(rect.width)), h: Math.max(1, Math.round(rect.height)) };
-  els.canvas.width = Math.round(size.w * dpr);
-  els.canvas.height = Math.round(size.h * dpr);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const next = { w: Math.max(1, Math.round(rect.width)), h: Math.max(1, Math.round(rect.height)) };
+  // Writing canvas.width clears the bitmap even when the number is the same, and the ResizeObserver
+  // fires for reasons that do not change the size at all -- so a level change would blank the sheet
+  // for a frame. Only a size that really moved is worth a wipe.
+  if (next.w !== size.w || next.h !== size.h || dpr !== canvasDpr) {
+    size = next;
+    canvasDpr = dpr;
+    els.canvas.width = Math.round(size.w * dpr);
+    els.canvas.height = Math.round(size.h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
   view = viewport(viewOf(level()), size.w, size.h, Math.max(26, Math.min(size.w, size.h) * 0.09));
 }
 
@@ -123,6 +221,9 @@ function render () {
     jammed,
     crankId: rig.driveId,
     dragIds: dragIds(),
+    sheet: level().sheet ?? null,
+    off: state.off,
+    won: state.won,
     reach: GATE_REACH,
     levelNumber: state.index + 1,
     levelsTotal: levels.length,
@@ -178,7 +279,7 @@ els.canvas.addEventListener('pointerdown', (e) => {
       return;
     }
   }
-  for (const [knob, id] of Object.entries(level().drag)) {
+  for (const [knob, id] of Object.entries(level().drag ?? {})) {
     const spot = view.to(state.knobs[knob]);
     if (Math.hypot(q.x - spot.x, q.y - spot.y) <= HIT_PIVOT) {
       state.pointer = { mode: 'drag', knob, id };
@@ -280,13 +381,19 @@ window.straightedge = {
   drawing () {
     return { posed: state.drawn.pose !== null, jammed: state.drawn.jammed, box: viewOf(level()), pose: state.drawn.pose };
   },
+  /** The flattest curve drawn on this sheet since the page opened, or null. */
+  bestFlat () {
+    return state.best;
+  },
   state () {
     return {
       level: level().id,
+      offSheet: state.off.cm,
+      sheet: level().sheet ?? null,
       knobs: structuredClone(state.knobs),
       theta: state.theta,
       playing: state.playing,
-      solved: state.hits.length > 0 && state.hits.every(Boolean),
+      solved: state.won,
       hits: state.hits.slice(),
       gates: level().gates.length,
       strokes: trace.strokes.length,

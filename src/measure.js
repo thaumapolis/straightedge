@@ -90,7 +90,9 @@ export function summary (level, rig, trace, samples) {
   const pts = trace.strokes.flat();
   if (pts.length < 3) return lines;
 
-  switch (level.readout) {
+  // A level asks for the lines it needs, in order, rather than owning any of the wording: sheet 5
+  // wants Grashof's verdict and the flatness together, and both are already written.
+  for (const kind of [level.readout].flat()) switch (kind) {
     case 'radius': {
       // The one thing level one is about: however the pivot moves, the pen is welded at a fixed
       // reach, which is why its path can only ever be a circle.
@@ -104,9 +106,12 @@ export function summary (level, rig, trace, samples) {
       if (bars !== null) {
         const sorted = [...bars].sort((a, b) => a - b);
         const margin = sorted[1] + sorted[2] - sorted[0] - sorted[3];
+        // The crank chip above already says whether this machine turns, so this one carries what
+        // that chip cannot: how close the bar lengths are to the limit, and which way. The rule
+        // itself is spelled out in the sheet's own brief and legend rather than as a formula here.
         lines.push({
           label: 'grashof',
-          value: `${margin >= 0 ? 'turns' : 'locked'}: shortest + longest ${margin >= 0 ? '\u2264' : '>'} the other two by ${Math.abs(margin).toFixed(2)} cm`,
+          value: margin >= 0 ? `holds with ${margin.toFixed(2)} cm of slack` : `fails, ${Math.abs(margin).toFixed(2)} cm too long`,
         });
       }
       break;

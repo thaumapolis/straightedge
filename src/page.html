@@ -117,6 +117,38 @@
 
   #readout b { color: var(--ink); font-weight: 400; }
 
+  /* The rack: three bars to cut, on one row so it costs the drawing as little height as it can.
+     The thumb is the whole 44 px of the control, which is what makes it honest as a tap target. */
+  #rack {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px 16px;
+    padding-top: 6px;
+  }
+
+  #rack[hidden] { display: none; }
+
+  .rack-item { min-width: 0; }
+
+  .rack-item label {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font: 12px/1.3 "DejaVu Sans Mono", ui-monospace, monospace;
+    color: var(--ink-soft);
+    white-space: nowrap;
+  }
+
+  .rack-item label b { color: var(--ink); font-weight: 400; }
+
+  #rack input[type="range"] {
+    display: block;
+    width: 100%;
+    height: var(--tap);
+    margin: 0;
+    accent-color: var(--gate);
+  }
+
   .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
   button {
@@ -207,6 +239,7 @@
   </div>
 
   <footer>
+    <div id="rack" hidden role="group" aria-label="The rack: the length of each bar"></div>
     <div class="controls">
       <div class="levels" id="levels" role="group" aria-label="Levels"></div>
       <span class="spacer"></span>
@@ -227,7 +260,7 @@
       <li>Drag a <strong>dashed pivot</strong> to move a ground pin. Every bar keeps its length, so the path changes shape instead of the bars bending.</li>
       <li>Land the painted ribbon on every <strong>blue gate</strong> to set the line.</li>
     </ul>
-    <p>Four levels. The first is a circle. The last one draws a line that is <em>exactly</em> straight, and the page prints the number that proves it.</p>
+    <p>Five sheets. The first is a circle. The fourth draws a line that is <em>exactly</em> straight, and the page prints the number that proves it. The last one hands you the bar cutter.</p>
     <button class="go" id="start" type="button">Start with the first level</button>
   </div>
 </div>

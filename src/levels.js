@@ -21,6 +21,12 @@ import { Mechanism, anchor, drive, dyad, rigid } from './mechanism.js';
  */
 export const GATE_REACH = 0.45;
 
+/** The distance between the two ground pins of the rack, which the player does not choose. */
+const GROUND = 7.0;
+
+/** How far past a sheet a rig may reach and still be called on it: half a millimetre. */
+const FIT_SLACK = 0.05;
+
 /** The Peaucellier cell at the proportions the tests hold: R 5, p 3, crank 1.8. */
 const CELL = { R: 5, p: 3, d: 1.8 };
 
@@ -130,6 +136,42 @@ export const levels = [
     build: (k) => inversor(k.C.x, k.C.y),
     readout: 'inversor',
   },
+  {
+    id: 'cut-your-own',
+    title: 'Cut your own bars',
+    principle: 'The straightest line you can draw is the straightest one that fits the sheet.',
+    brief: 'The kit is gone. Set the three lengths on the rack -- the ground stays pinned at 7 cm -- and the ribbon must cross all three gates with the whole rig on the sheet. A longer coupler is flatter, and it will not fit.',
+    helper: 'Long coupler and rocker buy flatness; the sheet caps both. The crank turns only while shortest + longest stays under the other two -- the readout prints how much room is left.',
+    // Both rigs turn the whole way and both fit the sheet. The rack opens 14x less straight than
+    // the answer -- 0.82 mm against 0.058 mm -- so the first thing the player reads is a number
+    // with room to fall, and one gate already met to show what the circles mean.
+    start: { crank: 2.0, coupler: 9.3, rocker: 6.8 },
+    // 1.9 / 10.7 / 7.1 is the flattest rack the sheet is large enough to hold: 0.058 mm over the
+    // 4 cm the gates span, which is 6.5x flatter than sheet 3. The pen's rivet is fixed at half
+    // the coupler along and half across so the three sliders are the whole decision.
+    solution: { crank: 1.9, coupler: 10.7, rocker: 7.1 },
+    // Read off the solved ribbon, along its flattest run -- 0.005 cm from the trace at each one.
+    gates: [{ x: -0.38, y: 5.79 }, { x: 1.45, y: 6.61 }, { x: 3.3, y: 7.44 }],
+    readout: ['grashof', 'flatness'],
+    pen: 'P',
+    // The sheet is stated, not fitted. A paper that resized as the bars changed would move the
+    // gates under the player, and a longer bar would look better simply by zooming out.
+    sheet: { x0: -2.49, x1: 11.64, y0: -2.3, y1: 9.47 },
+    rack: [
+      { key: 'crank', label: 'crank', min: 1.0, max: 3.0, step: 0.1 },
+      { key: 'coupler', label: 'coupler', min: 8.0, max: 13.0, step: 0.1 },
+      { key: 'rocker', label: 'rocker', min: 5.5, max: 9.5, step: 0.1 },
+    ],
+    build (k) {
+      return [
+        anchor(0, 0),
+        anchor(GROUND, 0),
+        drive('A', 'g0', k.crank),
+        dyad('B', 'A', k.coupler, 'g1', k.rocker, 1),
+        rigid('P', 'A', 'B', k.coupler / 2, 0.5 * k.coupler),
+      ];
+    },
+  },
 ];
 
 /** Parts for a level at the given knob positions, plus the mechanism that solves them. */
@@ -138,8 +180,58 @@ export function rigFor (level, knobs) {
 }
 
 /**
+ * The box a rig needs: every part at every angle it reaches, plus the whole ribbon.
+ *
+ * Jammed angles drop out rather than clamping the box to where the bars could not go.
+ */
+export function extentOf (rig, samples = 90) {
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let y0 = Infinity;
+  let y1 = -Infinity;
+  let pose = null;
+  for (let i = 0; i <= samples; i += 1) {
+    pose = rig.solve((2 * Math.PI * i) / samples, pose);
+    if (pose === null) continue;
+    for (const q of Object.values(pose)) {
+      x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x);
+      y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
+    }
+  }
+  for (const q of rig.trace(samples + 1).strokes.flat()) {
+    x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x);
+    y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
+  }
+  return { x0, x1, y0, y1 };
+}
+
+/**
+ * How far past a fixed sheet the rig reaches, and which edge.
+ *
+ * The distance alone is a rule; the edge is the part the player can act on. A badge saying "0.2 cm
+ * off the sheet" while the drawing in front of them looks entirely on the paper is a riddle, because
+ * the part that hangs off belongs to a crank angle they are not looking at.
+ */
+export function offSheetOf (level, rig) {
+  if (level.sheet === undefined) return { cm: 0, side: null };
+  const e = extentOf(rig);
+  const s = level.sheet;
+  const over = [
+    ['left', s.x0 - e.x0],
+    ['right', e.x1 - s.x1],
+    ['below', s.y0 - e.y0],
+    ['above', e.y1 - s.y1],
+  ];
+  const worst = over.reduce((a, b) => (b[1] > a[1] ? b : a));
+  // Half a millimetre of paper is less than the rack can resolve -- a slider step is 1 mm -- so a rig
+  // that crosses by that much is on the sheet, and saying otherwise prints "0.0 cm off the sheet".
+  return worst[1] > FIT_SLACK ? { cm: worst[1], side: worst[0] } : { cm: 0, side: null };
+}
+
+/**
  * The patch of paper a level needs, found by drawing it at both its starting and its solved
- * pivots and taking everything the mechanism reaches.
+ * pivots and taking everything the mechanism reaches. A level that states a `sheet` gets that
+ * sheet plus the desk around it, whatever the player does to the bars.
  *
  * Hand-written boxes were tried first and every one of them was off: the rig sat to one side of
  * a mostly empty sheet, and re-cropping four levels by eye is the kind of number that goes stale
@@ -148,6 +240,13 @@ export function rigFor (level, knobs) {
  */
 export function viewOf (level) {
   if (level._view !== undefined) return level._view;
+  if (level.sheet !== undefined) {
+    // The sheet *is* the view. The pad viewport() applies is the desk around it, and asking for a
+    // desk of its own on top cost a fifth of the scale on a phone in landscape, where the stage is
+    // already only 243 px tall.
+    level._view = { ...level.sheet };
+    return level._view;
+  }
   const pts = [];
   for (const knobs of [level.start, level.solution]) {
     const rig = rigFor(level, knobs);
