@@ -46,6 +46,18 @@ function roundRect (ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+/** Drop and restore a cast shadow together, so no draw call can leave one on for its neighbour. */
+function shadow (ctx, blur, dx, dy, colour) {
+  ctx.shadowColor = colour;
+  ctx.shadowBlur = blur;
+  ctx.shadowOffsetX = dx;
+  ctx.shadowOffsetY = dy;
+}
+
+function unshadow (ctx) {
+  shadow(ctx, 0, 0, 0, 'transparent');
+}
+
 function paper (ctx, view, width, height) {
   ctx.fillStyle = PAPER;
   ctx.fillRect(0, 0, width, height);
@@ -81,10 +93,56 @@ function paper (ctx, view, width, height) {
   ctx.fillRect(0, 0, width, height);
 }
 
+/**
+ * The border a printed sheet carries, for the four sheets that are nothing but paper.
+ *
+ * Sheets 1-4 fit the view to the mechanism, so the emptiness around the rig is not distinguishable
+ * from the page -- in portrait on a phone it reads as a screen that drew half a thing. The same
+ * pixels inside a rule, with corner marks trimmed true and a notch every 5 cm, read as margin
+ * instead, and teach the edge that sheet 5 will ask the player to keep the whole rig inside.
+ */
+function sheetFrame (ctx, width, height, scale) {
+  const m = 13;
+  ctx.strokeStyle = 'rgba(29,43,54,0.2)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(m + 0.5, m + 0.5, width - 2 * m - 1, height - 2 * m - 1);
+  ctx.strokeStyle = 'rgba(29,43,54,0.34)';
+  ctx.lineWidth = 1.4;
+  const corners = [[m, m, 1, 1], [width - m, m, -1, 1], [m, height - m, 1, -1], [width - m, height - m, -1, -1]];
+  for (const [cx, cy, sx, sy] of corners) {
+    ctx.beginPath();
+    ctx.moveTo(cx + sx * 12, cy);
+    ctx.lineTo(cx, cy);
+    ctx.lineTo(cx, cy + sy * 12);
+    ctx.stroke();
+  }
+  const step = 5 * scale;
+  if (step < 22) return;
+  // Counted out from the centre, so the row of notches is symmetric on a sheet of any size.
+  ctx.strokeStyle = 'rgba(29,43,54,0.24)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let k = -Math.floor(width / 2 / step); k <= Math.floor(width / 2 / step); k += 1) {
+    const x = Math.round(width / 2 + k * step) + 0.5;
+    ctx.moveTo(x, m);
+    ctx.lineTo(x, m + 6);
+    ctx.moveTo(x, height - m);
+    ctx.lineTo(x, height - m - 6);
+  }
+  for (let k = -Math.floor(height / 2 / step); k <= Math.floor(height / 2 / step); k += 1) {
+    const y = Math.round(height / 2 + k * step) + 0.5;
+    ctx.moveTo(m, y);
+    ctx.lineTo(m + 6, y);
+    ctx.moveTo(width - m, y);
+    ctx.lineTo(width - m - 6, y);
+  }
+  ctx.stroke();
+}
+
 /** The corner block a drawing sheet carries: what this is, and what the scale means. */
 function titleBlock (ctx, view, width, height, level, number, total) {
-  const x = 18;
-  const bar = height - 34;
+  const x = 24;
+  const bar = height - 46;
   ctx.strokeStyle = 'rgba(29,43,54,0.5)';
   ctx.lineWidth = 1.5;
   const w = Math.min(120, 5 * view.scale);
@@ -102,12 +160,12 @@ function titleBlock (ctx, view, width, height, level, number, total) {
   if (height < 340) return;
   ctx.font = '10.5px "DejaVu Sans Mono", monospace';
   ctx.fillStyle = 'rgba(29,43,54,0.5)';
-  ctx.fillText('STRAIGHTEDGE', x, height - 16);
+  ctx.fillText('STRAIGHTEDGE', x, height - 30);
   ctx.fillStyle = 'rgba(29,43,54,0.72)';
-  ctx.fillText(`SHEET ${number} / ${total}`, x, height - 4);
+  ctx.fillText(`SHEET ${number} / ${total}`, x, height - 18);
   ctx.textAlign = 'right';
   ctx.fillStyle = 'rgba(29,43,54,0.5)';
-  ctx.fillText(level.title.toUpperCase(), width - 18, height - 4);
+  ctx.fillText(level.title.toUpperCase(), width - 24, height - 18);
   ctx.textAlign = 'left';
 }
 
@@ -136,23 +194,40 @@ function bar (ctx, a, b, widthPx) {
   const dy = b.y - a.y;
   const len = Math.hypot(dx, dy);
   if (len < 0.5) return;
+  const theta = Math.atan2(dy, dx);
   ctx.save();
   ctx.translate(a.x, a.y);
-  ctx.rotate(Math.atan2(dy, dx));
+  ctx.rotate(theta);
   const r = widthPx / 2;
   const shade = ctx.createLinearGradient(0, -r, 0, r);
-  shade.addColorStop(0, STEEL_LIGHT);
-  shade.addColorStop(0.45, '#c3cdd5');
+  shade.addColorStop(0, '#f4f7f9');
+  shade.addColorStop(0.3, STEEL_LIGHT);
+  shade.addColorStop(0.66, '#aab7c1');
   shade.addColorStop(1, STEEL_DARK);
-  ctx.fillStyle = shade;
-  ctx.strokeStyle = 'rgba(29,43,54,0.75)';
-  ctx.lineWidth = 1.4;
+  // A canvas shadow offset is written in the current space, and this space is rotated by theta, so
+  // the drop is counter-rotated to land down the *screen*. Without that, every bar casts its
+  // shadow along its own axis and the rig reads as flat as it is.
+  shadow(ctx, 9, 5 * Math.sin(theta), 5 * Math.cos(theta), 'rgba(29,43,54,0.3)');
   ctx.beginPath();
   ctx.arc(0, 0, r, Math.PI / 2, -Math.PI / 2);
   ctx.arc(len, 0, r, -Math.PI / 2, Math.PI / 2);
   ctx.closePath();
+  ctx.fillStyle = shade;
   ctx.fill();
+  unshadow(ctx);
+  ctx.strokeStyle = 'rgba(29,43,54,0.75)';
+  ctx.lineWidth = 1.4;
   ctx.stroke();
+  // The streak along the machined top edge is what separates a bar from a grey sticker: pale steel
+  // on cream paper has no contrast of its own, so it has to be modelled rather than hoped for.
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+  ctx.lineWidth = Math.max(1.2, r * 0.24);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(r * 0.3, -r * 0.5);
+  ctx.lineTo(len - r * 0.3, -r * 0.5);
+  ctx.stroke();
+  ctx.lineCap = 'butt';
   for (const x of [0, len]) {
     ctx.beginPath();
     ctx.arc(x, 0, r * 0.34, 0, Math.PI * 2);
@@ -169,10 +244,16 @@ function bar (ctx, a, b, widthPx) {
  * A bar's length, written flat beside it.
  *
  * Skipped below 120 px, because a label shorter than its own word looks like a defect, and drawn
- * with a paper halo, because two bars of the same length meet at a joint and their labels meet
- * with them.
+ * with a paper halo, because two bars of the same length meet at a joint.
+ *
+ * `drawn` is the set of label boxes already printed this frame and `obstacles` is everything round
+ * that a glyph must not sit on: pivots and gates. The rhombus of the inversor puts two 5.0 cm bars
+ * shoulder to shoulder and both labels landed on the same 15 px offset, which printed as "5500cmm"
+ * -- the one number on the paper the player is not allowed to guess, printed twice so that it reads
+ * as neither. Spacing is tested box against box rather than anchor against anchor, because a label
+ * is 55 px of glyph hung off one anchor, and two anchors 30 px apart still cross words.
  */
-function barLabel (ctx, a, b, text) {
+function barLabel (ctx, a, b, text, drawn, obstacles) {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   if (Math.hypot(dx, dy) < 120) return;
@@ -180,11 +261,29 @@ function barLabel (ctx, a, b, text) {
   const ny = dx;
   const n = Math.hypot(nx, ny) || 1;
   const side = ny / n > 0 ? -1 : 1;
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const at = (off) => ({ x: mid.x + (off * nx) / n, y: mid.y + (off * ny) / n });
   ctx.font = '11px "DejaVu Sans Mono", monospace';
+  const hw = ctx.measureText(text).width / 2 + 4;
+  const hh = 9;
+  const hits = (q) => drawn.some((r) => Math.abs(q.x - r.x) < hw + r.hw && Math.abs(q.y - r.y) < hh + r.hh)
+    || obstacles.some((r) => Math.hypot(r.x - q.x, r.y - q.y) < r.r + 4);
+  let spot = null;
+  for (const off of [15 * side, -15 * side, 32 * side, -32 * side]) {
+    const q = at(off);
+    if (!hits(q)) {
+      spot = q;
+      break;
+    }
+  }
+  // Nothing free anywhere: print it anyway. A number the player cannot read is worse than a number
+  // with a pivot behind it, and the halo keeps the glyphs standing.
+  if (spot === null) spot = at(15 * side);
+  drawn.push({ x: spot.x, y: spot.y, hw, hh });
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const lx = (a.x + b.x) / 2 + (side * nx * 15) / n;
-  const ly = (a.y + b.y) / 2 + (side * ny * 15) / n;
+  const lx = spot.x;
+  const ly = spot.y;
   ctx.lineWidth = 4;
   ctx.strokeStyle = 'rgba(243,238,227,0.9)';
   ctx.strokeText(text, lx, ly);
@@ -210,10 +309,12 @@ function pivot (ctx, at, radiusPx, highlight) {
   g.addColorStop(0, '#e8c877');
   g.addColorStop(0.6, BRASS);
   g.addColorStop(1, BRASS_DARK);
+  shadow(ctx, 7, 0, 4, 'rgba(29,43,54,0.32)');
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.arc(at.x, at.y, radiusPx, 0, Math.PI * 2);
   ctx.fill();
+  unshadow(ctx);
   ctx.strokeStyle = 'rgba(29,43,54,0.8)';
   ctx.lineWidth = 1.3;
   ctx.stroke();
@@ -395,6 +496,7 @@ function stampSpot (ctx, view, width, height, trace, gates, text, paper) {
 export function draw (ctx, opts) {
   const { view, width, height, level, levelNumber, levelsTotal, rig, pose, trace, at, samples, jammed, crankId, dragIds, sheet, off, won, reach } = opts;
   paper(ctx, view, width, height);
+  if (sheet === null || sheet === undefined) sheetFrame(ctx, width, height, view.scale);
 
   // A level that states a sheet gets the desk drawn around it: the paper is the thing the drawing
   // has to fit on, so the edge has to be visible while the player is choosing bars.
@@ -436,15 +538,23 @@ export function draw (ctx, opts) {
     const a = world(rig.penParent.a);
     const b = world(rig.penParent.b);
     const p = world(level.pen);
-    ctx.fillStyle = 'rgba(147,162,174,0.30)';
-    ctx.strokeStyle = 'rgba(29,43,54,0.35)';
-    ctx.lineWidth = 1;
+    // A plate and not a wash: the pale steel of the bars, brightest along the edge it shares with
+    // them and darker toward the pen. A translucent grey triangle over a grid reads as a smudge
+    // somebody left on the paper, which is what it looked like until it was given an edge.
+    const plate = ctx.createLinearGradient((a.x + b.x) / 2, (a.y + b.y) / 2, p.x, p.y);
+    plate.addColorStop(0, 'rgba(228,235,240,0.92)');
+    plate.addColorStop(1, 'rgba(158,175,187,0.78)');
+    shadow(ctx, 8, 0, 4, 'rgba(29,43,54,0.22)');
+    ctx.fillStyle = plate;
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
     ctx.lineTo(p.x, p.y);
     ctx.closePath();
     ctx.fill();
+    unshadow(ctx);
+    ctx.strokeStyle = 'rgba(29,43,54,0.5)';
+    ctx.lineWidth = 1.2;
     ctx.stroke();
   }
 
@@ -505,7 +615,16 @@ export function draw (ctx, opts) {
   ctx.stroke();
   ctx.setLineDash([]);
 
-  for (const l of labels) barLabel(ctx, l.a, l.b, l.text);
+  // Anything already on the paper that a glyph must not be printed on top of: every pivot, and the
+  // rings around the gates. A length under a brass disc is the same lost information as a length
+  // under another length, and the discs are the things the player has to be able to grab.
+  const obstacles = Object.keys(pose)
+    .map((id) => pose[id])
+    .filter((q) => Number.isFinite(q?.x) && Number.isFinite(q?.y))
+    .map((q) => ({ ...view.to(q), r: 22 }));
+  for (const g of level.gates) obstacles.push({ ...view.to(g), r: Math.max(12, reach * view.scale) + 6 });
+  const drawn = [];
+  for (const l of labels) barLabel(ctx, l.a, l.b, l.text, drawn, obstacles);
 
   if (won) {
     stamp(ctx, stampSpot(ctx, view, width, height, trace, level.gates, 'LINE SET', paperRect), 'LINE SET');

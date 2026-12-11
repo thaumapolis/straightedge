@@ -70,17 +70,35 @@
     position: absolute;
     top: 16px;
     right: 18px;
-    width: 15rem;
+    width: 21rem;
     font-size: 13px;
-    line-height: 1.4;
+    line-height: 1.45;
     color: var(--ink-soft);
-    border-left: 2px solid var(--line);
-    padding-left: 12px;
+    /* A note laid on the desk rather than type printed onto the sheet. Once the paper carries a
+       border, a grid and a rig casting shadows, key text with no plate of its own stops being the
+       top layer of anything, and the first thing that goes is the sentence explaining a gate. */
+    background: var(--sheet);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    padding: 10px 12px 11px;
+    box-shadow: 0 3px 10px rgba(29, 43, 54, 0.14);
+    /* Capped against the stage rather than left to its content: with the rack open on a 720-high
+       window the key measured 531 px against 441 px of stage, and the last line of it -- what a
+       hatched pivot means -- ran under the controls. A plate that scrolls has the last line. */
+    max-height: calc(100% - 44px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   #legend p { margin: 0 0 8px; }
   #legend #principle { color: var(--ink); font-style: italic; }
-  #legend dl { margin: 10px 0 0; display: grid; gap: 6px; }
+  /* Each entry is a div so the grid has one cell per entry: dt and dd are separate children and
+     two columns would split a term from its own explanation. */
+  /* Two columns, because the legend only exists where there is margin to put it in: the same five
+     entries cost 529 px down the page in one column and 376 in two, and the shorter plate is the
+     difference between a key that fits a 720-high window and one that has to scroll. */
+  #legend dl { margin: 10px 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
+  #legend dl div { min-width: 0; }
   #legend dt {
     font: 12px/1.3 "DejaVu Sans Mono", monospace;
     color: var(--ink);
@@ -105,6 +123,7 @@
   @media (max-width: 1080px), (max-height: 460px) {
     #legend { display: none; }
   }
+
 
   #readout {
     display: flex;
@@ -304,11 +323,11 @@
       <p id="principle"></p>
       <p id="helper"></p>
       <dl>
-        <dt class="pen">the pen's path</dt><dd>welded to the moving parts, so it cannot be nudged</dd>
-        <dt class="gate">a gate</dt><dd>the ribbon must cross it somewhere in one turn</dd>
-        <dt class="pivot">a dashed pivot</dt><dd>drag it; the bars keep their lengths</dd>
-        <dt class="crank">a dashed ring</dt><dd>drag it to turn the crank by hand</dd>
-        <dt class="ground">a hatched pivot</dt><dd>bolted to the paper, unless it is dashed too</dd>
+        <div><dt class="pen">the pen's path</dt><dd>welded to the moving parts, so it cannot be nudged</dd></div>
+        <div><dt class="gate">a gate</dt><dd>the ribbon must cross it somewhere in one turn</dd></div>
+        <div><dt class="pivot">a dashed pivot</dt><dd>drag it; the bars keep their lengths</dd></div>
+        <div><dt class="crank">a dashed ring</dt><dd>drag it to turn the crank by hand</dd></div>
+        <div><dt class="ground">a hatched pivot</dt><dd>bolted to the paper, unless it is dashed too</dd></div>
       </dl>
     </aside>
   </div>
