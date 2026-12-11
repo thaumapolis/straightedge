@@ -3,13 +3,13 @@
 
 **[▶ Open it live](https://thaumapolis.github.io/straightedge/)** · [![check](https://github.com/thaumapolis/straightedge/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/thaumapolis/straightedge/actions/workflows/check.yml)
 
-There is no straight edge in this box. There are metal bars of a length that never changes, pivots you can place, and one crank. Put the pivots somewhere the pen's path runs through every gate, and the last sheet draws a line that is straight *exactly* — Peaucellier's inversor, whose straightness is a theorem rather than a tolerance. The page prints the number that proves it: `off true: 1 part in 723,783,749,959,098`.
+There is no straight edge in this box. There are metal bars of a length that never changes, pivots you can place, and one crank. Put the pivots somewhere the pen's path runs through every gate, and the fourth sheet draws a line that is straight *exactly* — Peaucellier's inversor, whose straightness is a theorem rather than a tolerance. The fifth hands you the bar cutter: you choose the three lengths, and the paper decides whether you may. The page prints the number that proves it: `off true: 1 part in 723,783,749,959,098`.
 
 ![Sheet 3, solved: the coupler curve hangs in a loop with its three gates ticked green and the sheet stamped LINE SET. The pen's ribbon is crimson, the bars are steel and labelled 7.5 cm each, and the coupler plate is the grey triangle the pen rides on.](docs/card.png)
 
 ![The fourth sheet in the page around it: the inversor's cell on the vertical line it draws, the legend on the right teaching the colour language, and the readout along the bottom printing crank coverage, pen x and the straightness ratio.](docs/desktop.png)
 
-One self-contained `index.html`, 28 KB, no build step to use it, no network, no storage, no sibling files. It works from `file://` inside a sandboxed frame with an opaque origin.
+One self-contained `index.html`, 32.5 KB, no build step to use it, no network, no storage, no sibling files. It works from `file://` inside a sandboxed frame with an opaque origin.
 
 ## What you are looking at
 
@@ -21,14 +21,15 @@ Three kinds of point are enough to build the whole family:
 - **a dyad** holds a point at a fixed distance from two others, and picks one of the two crossings — that choice is what folds a linkage or lets it work;
 - **a rigid point** is welded to a moving bar, off the line between its ends, and this is where the interesting curves come from.
 
-Sheet 1 is a circle, because a welded pen can only ever be that. Sheet 2 moves one ground pin and the pen trades its circle for a coupler curve no compass draws. Sheet 3 parks the flattest stretch of that curve on a rule: **0.38 mm off true across 4 cm**, about one part in a thousand, which is what "nearly straight" cost engineers for a century. Sheet 4 closes the rhombus into a cell and the error goes to round-off.
+Sheet 1 is a circle, because a welded pen can only ever be that. Sheet 2 moves one ground pin and the pen trades its circle for a coupler curve no compass draws. Sheet 3 parks the flattest stretch of that curve on a rule: **0.38 mm off true across 4 cm**, about one part in a thousand, which is what "nearly straight" cost engineers for a century. Sheet 4 closes the rhombus into a cell and the error goes to round-off. Sheet 5 takes the kit away: three sliders cut the bars, and a rig that crosses every gate but hangs past the edge of the paper does not count.
 
 ## What you can do
 
 - **Drag the dashed ring** on the crank to turn the machine by hand; **Turn** starts and stops the auto-turn. The ribbon is the whole sweep of one revolution, with the ink behind the pen still wet.
 - **Drag a dashed pivot** to move a ground pin. Bars keep their length, so the path changes shape instead of the bars bending.
 - **Land the ribbon on every blue gate** to set the line. Gates are a fixed *pixel* radius, because a fingertip is a pixel fact and the paper is a centimetre one.
-- **Four sheets**, remembered as you clear them; **Reset pivots** puts the pins back where the sheet started.
+- **Cut three bars on the rack** on the fifth sheet -- crank, coupler, rocker, in millimetre steps, with the ground pin welded at 7 cm. Flatter wants a longer coupler; the paper refuses one.
+- **Five sheets**, remembered as you clear them; **Reset pivots** puts the pins back where the sheet started, and **Reset the rack** the bar lengths.
 
 The chips along the bottom are measurements of the machine you are looking at — how much of the turn assembles, how far the pen's x swings, how far the flattest stretch is from a rule — not labels for the level's description.
 
@@ -36,18 +37,18 @@ Two of them are worth reading closely. **`crank: jams: 62% of the turn assembles
 
 ## What it gets right, and what it does not
 
-Measured by `nix develop --command bash tools/check.sh --browser`, in CI, on every push — 24 geometry checks and 56 browser checks:
+Measured by `nix develop --command bash tools/check.sh --browser`, in CI, on every push — 24 geometry checks, 33 level checks and 83 browser checks:
 
 - The inversor's traced curve is **3.9e-14 cm off a straight line across a 13.30 cm stroke**: round-off, not a tolerance. `OP × OQ` measures 16.000000000 against the 16 the theorem asks for, and the line sits at x = 4.444444444 against `(R² − p²) / 2|OC|` = 4.444444444.
 - A jam is where the arithmetic says it is. On the inversor, **62.8% of the turn assembles** against **62.5%** computed from the bar lengths; on a non-Grashof four-bar the gaps are at the angles Grashof's rule names.
 - When nothing fits, the fallback pose is a real pose: both bars keep their length to 0.0e+0 cm, the crank stays on its circle, and the angle is within one 5° probe of the boundary `acos(1/8)` where the loop starts closing. A rig that can never assemble returns no pose rather than a picture.
 - **Every gate was measured off its own level's solved trace** (all within 0.012 cm), so a level cannot be advertised as winnable by a hand-placed target nobody could hit.
-- Thirteen golden frames — desktop, and a phone held both ways up, including a phone showing a *won* sheet — are compared at 2/255 per channel over at most 0.2% of pixels. No wall clock enters a baseline: the crank is parked through the page's own `window.straightedge.pose` seam, which is what a run on a loaded runner used to disagree about.
+- Nineteen golden frames — desktop, and a phone held both ways up, including a phone showing a *won* sheet and a phone showing the rack with a thumb on it — are compared at 2/255 per channel over at most 0.2% of pixels. The rack is baselined in the state a player arrives in, unsolved, as well as won and refused, because a set of solved frames would not notice a sheet that opens already finished. No wall clock enters a baseline: the crank is parked through the page's own `window.straightedge.pose` seam, which is what a run on a loaded runner used to disagree about.
 
 Honest limitations:
 
 - **The cell jams for a third of its turn, by design.** With `R = 5`, `p = 3` and the drive where it is, the rhombus would have to pass through its flat pose, where P lands on Q and the theorem stops holding. The page shows the fraction and colours the bars red instead of pretending the crank goes round.
-- **On a phone held sideways the sheet is mostly empty paper.** The crop is derived by drawing each level at both its starting and its solved pivots and taking everything the rig reaches — which is what guarantees nothing you can drag leaves the paper, and on a 243 px tall stage it leaves room around a small machine.
+- **On a phone held sideways the rig is small: about 13 px to the centimetre, against 24 px held upright.** The stage is 844x243 there. The header already hides itself below 520 px of height, and what is left of the short axis is spent on the rack, the sheet buttons and the readout, so the paper must fit a height it cannot borrow. The fix is to put the rack beside the paper over the empty desk rather than underneath it; until then, sheet 5 is an upright-phone sheet.
 - **Short bars carry no length label.** Below 120 px a number is wider than the bar it names, which reads as a defect rather than as information.
 - **Level 3 is straight to one part in a thousand and says so.** The four bars there were searched for the flattest 4 cm a coupler point offers at these lengths; the exact line is sheet 4's job, and the two sheets are deliberately different claims.
 
@@ -61,7 +62,7 @@ To change it, use the pinned toolchain ([Nix](https://nixos.org/download.html), 
 $ nix develop                  # node, esbuild, Playwright, Chromium, a fixed font set
 $ node tools/build.mjs         # regenerates index.html from src/
 $ bash tools/check.sh          # geometry suite + generated-page freshness, no browser
-$ bash tools/check.sh --browser # also drives the built page and its thirteen golden frames
+$ bash tools/check.sh --browser # also drives the built page and its nineteen golden frames
 ```
 
 `index.html` is checked byte-for-byte against a fresh build from `src/`, so a stale generated page is a build failure rather than a preview that quietly shows somebody else's linkage. The browser layer drives the *built* file and refuses to run without baselines: a layer that compares nothing and reports green is worse than no layer.
@@ -81,19 +82,21 @@ Re-run it after anything that changes the look, or the card keeps an old drawing
 | Path | What it is |
 | --- | --- |
 | `src/mechanism.js` | the solver: circle crossings, branch choice, the trace, the fallback pose |
-| `src/levels.js` | the four sheets, their gates and pivots, and the crop derived from what each rig reaches |
+| `src/levels.js` | the five sheets, their gates, the paper sheet 5 is handed, and the crop derived from what each rig reaches |
 | `src/measure.js` | what the page prints: turn coverage, Grashof's verdict, flattest window, pen x |
 | `src/draw.js` | the sheet: paper and grid, steel bars, brass pivots, gates, ribbon, stamp, title block |
 | `src/app.js` | the page: pointer and touch, framing, and the check seam |
 | `tools/build.mjs` | the bundler that produces the single file |
 | `tools/check.sh` | the acceptance checklist, in one command |
-| `tools/design-search.mjs` | the sheet-5 study: a scan of bar lengths, not part of the build |
-| `tools/design-probe.mjs` | the same scan priced two ways: flatness, and the scale every legal rig draws at |
-| `tests/` | the geometry against closed-form answers; `tests/golden/` the accepted frames |
+| `tools/design-search.mjs` | the study behind sheet 5: a scan of bar lengths, not part of the build |
+| `tools/design-probe.mjs` | the same scan priced two ways: flatness, and the scale a crop that shows every legal rig would draw at |
+| `tests/mechanism.test.mjs` | the geometry against closed-form answers |
+| `tests/levels.test.mjs` | every sheet winnable as shipped, its start not already won, and the rack's trade-off |
+| `tests/golden/` | the accepted frames |
 
-### A fifth sheet, measured and not shipped
+### How sheet 5's paper was sized
 
-A fifth sheet would hand the player the four bar lengths to choose, so Grashof's rule becomes a decision instead of a caption. `tools/design-probe.mjs` prices the two things that fight over it: how flat a curve the rack can reach, and how small the drawing has to be to show *any* rig the player might pick, since the crop cannot move while a puzzle is being solved (gates that slide when a bar changes say nothing about what improved).
+Sheet 5 hands the player the bar lengths, so Grashof's rule becomes a decision instead of a caption. The open question was never the geometry; it is the picture. `tools/design-probe.mjs` prices the version where the crop follows the rig -- one that can show *any* rig the rack can cut, since gates that slide when a bar changes say nothing about what improved:
 
 ```console
 $ node tools/design-probe.mjs          # about 50 s, no browser
@@ -105,4 +108,8 @@ rivet  best (crank/coupler/rocker)         flat mm   rack span cm        desktop
   0.7    1.7 / 12.0 / 8.6     0.0260   23.0 x 16.4       23.8 (5cm=119px)   13.9
 ```
 
-Observed 2026-12-11 on node 24.22.1. Flatness improves 0.0619 / 0.0260 = 2.4x from rivet 0.4 to 0.7, and every row clears sheet 3's shipped 0.38 mm by more than 6x, so the geometry is not the open question -- 0.38 / 0.0619 = 6.1x is already a wide margin. The open question is the picture: the rack's full legal span is 23 x 16.4 cm, which draws a chosen rig at 23.8 px/cm on a 1280 px desktop and 13.9 on a 390 px phone, and a fifth sheet has to read as drafting at that scale, not as a diagram of one. Re-run the probe before designing from these numbers; they are not in the build or the checks.
+Observed 2026-12-11 on node 24.22.1. Every row clears sheet 3's shipped 0.38 mm by more than 6x -- 0.38 / 0.0619 = 6.1x -- so flatness was never what limited the sheet. The crop was: showing every rig the rack can reach spans 23 x 16.4 cm, which draws a chosen rig at 23.8 px/cm on a 1280 px desktop and 13.9 px/cm on a 390 px phone. That reads as a diagram of a linkage, not as drafting on paper, and a fifth sheet has to read as drafting.
+
+So the shipped sheet refuses that trade instead of paying it. The paper is stated once (14.13 x 11.77 cm), the crop never moves while a puzzle is being solved, and a rig that crosses every gate but hangs past the edge does not count. Over the rack's own stops at 0.1 cm -- 43 911 rigs, 36 701 of them turning the whole way -- 2 526 cross all three gates and 1 748 of those are refused for hanging off, so the paper does 1 748 / 2 526 = 69% of the deciding. Fitting becomes part of the puzzle, and the drawing stays at 35 px/cm on a desktop and 24 px/cm on an upright phone.
+
+`tests/levels.test.mjs` holds those lines, over the 43 911 lengths the rack can actually be set to. The flattest rig the sheet accepts is **0.0491 mm** at 1.9 / 11.1 / 7.7; the sheet's own advertised answer is 0.058 mm at 1.9 / 10.7 / 7.1, which is 15% worse and deliberately so -- a sheet whose advertised rig is also its optimum has nothing left in it, so the check asserts that something flatter *does* fit. The flattest rig the geometry can reach at all, 0.0374 mm at 1.8 / 12.6 / 9.4, is refused for want of 1.06 cm more paper above. What stops the best rig on this sheet is the sheet, not the linkage, which is the point of it. The table above is a study: re-run `tools/design-probe.mjs` before designing from it, because only these shipped numbers are in the checks.
