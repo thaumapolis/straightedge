@@ -21,6 +21,39 @@ import { Mechanism, anchor, drive, dyad, rigid } from './mechanism.js';
  */
 export const GATE_REACH = 0.45;
 
+/**
+ * The unmet gate the ribbon came closest to, and by how much it missed.
+ *
+ * A failed sheet says nothing about how it failed: three rings sit on the paper and the player has
+ * to guess whether one is a millimetre away or a metre. The sweep already knows -- every traced
+ * point has a distance to every gate -- so `cm` is the smallest `distance - reach` over the points,
+ * and `at` is the point that achieved it, which is where the sheet can point.
+ *
+ * Null when every gate is met, including on a sheet with no gates at all.
+ */
+export function nearestMiss (gates, pts, reach) {
+  let best = null;
+  for (let i = 0; i < gates.length; i += 1) {
+    let gap = Infinity;
+    let at = null;
+    for (const p of pts) {
+      const d = Math.hypot(p.x - gates[i].x, p.y - gates[i].y);
+      if (d < gap) {
+        gap = d;
+        at = p;
+      }
+    }
+    if (at === null) continue;
+    const cm = gap - reach;
+    // Met is judged here rather than read off a flag: `hit` comes from the same rule applied to the
+    // same points, and a function with two ways to know the same thing is a function that can be
+    // wrong while both of them agree.
+    if (cm <= 0) continue;
+    if (best === null || cm < best.cm) best = { index: i, cm, at: { x: at.x, y: at.y } };
+  }
+  return best;
+}
+
 /** The distance between the two ground pins of the rack, which the player does not choose. */
 const GROUND = 7.0;
 

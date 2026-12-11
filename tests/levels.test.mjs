@@ -8,7 +8,7 @@
  * not the mechanism, is what caps the flatness -- which is measured over the whole rack rather than
  * asserted about one lucky rig.
  */
-import { levels, rigFor, viewOf, offSheetOf, GATE_REACH } from '../src/levels.js';
+import { levels, rigFor, viewOf, offSheetOf, GATE_REACH, nearestMiss } from '../src/levels.js';
 
 let checks = 0;
 let failures = 0;
@@ -143,6 +143,42 @@ function require_flat () {
     }
     return best;
   };
+}
+
+console.log('\n== a miss says how far it was ==');
+{
+  // Placed by hand so the arithmetic is checkable without the solver: gate 0 is missed by 1.55 cm
+  // and gate 1 by 0.45 cm, so the *later* gate is the nearer miss and is the one to name.
+  const gates = [{ x: 0, y: 0 }, { x: 10, y: 0 }];
+  const pts = [{ x: 2, y: 0 }, { x: 10.9, y: 0 }];
+  const miss = nearestMiss(gates, pts, 0.45);
+  ok('the nearer miss wins, not the earlier gate', miss !== null && miss.index === 1, miss === null ? 'null' : `index ${miss.index}`);
+  ok('the shortfall is distance minus reach', miss !== null && Math.abs(miss.cm - 0.45) < 1e-12, miss === null ? 'null' : miss.cm.toFixed(4));
+  ok('the point named is the one that came closest', miss !== null && miss.at.x === 10.9);
+  ok('a ribbon through every ring misses nothing', nearestMiss([{ x: 0, y: 0 }], [{ x: 0.4, y: 0 }], 0.45) === null);
+  ok('exactly at reach is met, because the hit test is <= reach too', nearestMiss([{ x: 0, y: 0 }], [{ x: 0.45, y: 0 }], 0.45) === null);
+  ok('nothing traced is not a miss', nearestMiss([{ x: 0, y: 0 }], [], 0.45) === null);
+  ok('no gates is not a miss', nearestMiss([], [{ x: 0, y: 0 }], 0.45) === null);
+}
+for (const level of levels) {
+  const start = ribbonOf(level, level.start);
+  const miss = nearestMiss(level.gates, start.pts, GATE_REACH);
+  const gaps = level.gates.map((g) => nearestOf(g, start.pts));
+  const unmet = gaps.map((d, i) => ({ d, i })).filter(({ d }) => d > GATE_REACH);
+  if (unmet.length === 0) {
+    ok(`${level.id}: its start leaves nothing to miss`, miss === null);
+  } else {
+    const closest = Math.min(...unmet.map(({ d }) => d));
+    ok(`${level.id}: the start names the closest unmet gate`, miss !== null && miss.index === unmet.find(({ d }) => d === closest).i,
+      miss === null ? 'null' : `gate ${miss.index} of ${level.gates.length}`);
+    ok(`${level.id}: and prints the shortfall it measured`, miss !== null && Math.abs(miss.cm - (closest - GATE_REACH)) < 1e-12,
+      miss === null ? 'null' : `${miss.cm.toFixed(3)} vs ${(closest - GATE_REACH).toFixed(3)} cm`);
+    const gate = level.gates[miss === null ? 0 : miss.index];
+    ok(`${level.id}: the named point is exactly that far from the ring`,
+      miss !== null && Math.abs(Math.hypot(miss.at.x - gate.x, miss.at.y - gate.y) - closest) < 1e-12);
+  }
+  const won = nearestMiss(level.gates, ribbonOf(level, level.solution).pts, GATE_REACH);
+  ok(`${level.id}: the advertised answer misses nothing`, won === null, won === null ? '' : `gate ${won.index} still ${won.cm.toFixed(3)} cm out`);
 }
 
 console.log(`\n${checks - failures}/${checks} level checks passed`);

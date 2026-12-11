@@ -12,6 +12,8 @@
  * is an empty canvas at the moment the mechanism is being most interesting.
  */
 
+import { nearestMiss } from './levels.js';
+
 const INK = '#1d2b36';
 const STEEL_LIGHT = '#e3e8ec';
 const STEEL_DARK = '#93a2ae';
@@ -353,6 +355,63 @@ function ribbon (ctx, view, trace, at, samples, solved) {
   }
 }
 
+/**
+ * The distance the pen fell short, tied to the gate it fell short of.
+ *
+ * A dashed hair from the nearest point on the ribbon to the ring, ticked where it leaves the ink,
+ * and the gap printed beside it. The hair is the part that answers "which gate?" and the number is
+ * the part that answers "so what do I do" -- the player who is 4 mm out drags a little, and the
+ * player who is 4 cm out moves the pivot across the sheet.
+ */
+function missNote (ctx, view, gateAt, from, cm, rPx, drawn, obstacles) {
+  const g = view.to(gateAt);
+  const q = view.to(from);
+  ctx.strokeStyle = 'rgba(31,95,158,0.7)';
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath();
+  ctx.moveTo(q.x, q.y);
+  ctx.lineTo(g.x, g.y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(q.x, q.y - 4);
+  ctx.lineTo(q.x, q.y + 4);
+  ctx.stroke();
+  const mm = cm * 10;
+  const text = cm >= 0.95 ? `${cm.toFixed(1)} cm short` : `${mm.toFixed(mm < 10 ? 1 : 0)} mm short`;
+  ctx.font = '11px "DejaVu Sans Mono", monospace';
+  const hw = ctx.measureText(text).width / 2 + 4;
+  // Out past the ring along the leader, not at its midpoint: the closest traced point sits on the
+  // ring's edge, so a midpoint anchor prints straight over the target on the sheet-5 start, where
+  // the miss is 0.2 mm and the leader is shorter than the word for it.
+  const run = Math.hypot(q.x - g.x, q.y - g.y);
+  const ux = run > 0.5 ? (q.x - g.x) / run : 1;
+  const uy = run > 0.5 ? (q.y - g.y) / run : 0;
+  const base = { x: g.x + ux * (rPx + 18), y: g.y + uy * (rPx + 18) };
+  const hits = (p) => drawn.some((r) => Math.abs(p.x - r.x) < hw + r.hw && Math.abs(p.y - r.y) < 13)
+    || obstacles.some((r) => Math.hypot(r.x - p.x, r.y - p.y) < r.r + 4);
+  let spot = base;
+  for (const off of [0, 16, -16, 32, -32]) {
+    const p = { x: base.x - off * uy, y: base.y + off * ux };
+    if (!hits(p)) {
+      spot = p;
+      break;
+    }
+  }
+  drawn.push({ x: spot.x, y: spot.y, hw, hh: 9 });
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = 'rgba(243,238,227,0.92)';
+  ctx.strokeText(text, spot.x, spot.y);
+  ctx.fillStyle = GATE;
+  ctx.fillText(text, spot.x, spot.y);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+}
+
 function gate (ctx, at, rPx, hit) {
   ctx.strokeStyle = hit ? DONE : GATE;
   ctx.fillStyle = hit ? 'rgba(44,122,82,0.18)' : 'rgba(31,95,158,0.10)';
@@ -625,6 +684,14 @@ export function draw (ctx, opts) {
   for (const g of level.gates) obstacles.push({ ...view.to(g), r: Math.max(12, reach * view.scale) + 6 });
   const drawn = [];
   for (const l of labels) barLabel(ctx, l.a, l.b, l.text, drawn, obstacles);
+
+  // How far the ribbon missed by. Printed next to the machine rather than down in the readout,
+  // because the thing a player is looking at when a gate stays blue is the gate. Only for a near
+  // miss: a ring 6 cm away does not need a leader to explain that it is 6 cm away.
+  const miss = nearestMiss(level.gates, trace.strokes.flat(), reach);
+  if (miss !== null && miss.cm <= 1.5) {
+    missNote(ctx, view, level.gates[miss.index], miss.at, miss.cm, Math.max(12, reach * view.scale), drawn, obstacles);
+  }
 
   if (won) {
     stamp(ctx, stampSpot(ctx, view, width, height, trace, level.gates, 'LINE SET', paperRect), 'LINE SET');

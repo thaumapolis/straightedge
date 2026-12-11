@@ -5,7 +5,7 @@
 
 There is no straight edge in this box. There are metal bars of a length that never changes, pivots you can place, and one crank. Put the pivots somewhere the pen's path runs through every gate, and the fourth sheet draws a line that is straight *exactly* — Peaucellier's inversor, whose straightness is a theorem rather than a tolerance. The fifth hands you the bar cutter: you choose the three lengths, and the paper decides whether you may. The page prints the number that proves it: `off true: 1 part in 723,783,749,959,098`.
 
-![Sheet 3, solved: the coupler curve hangs in a loop with its three gates ticked green and the sheet stamped LINE SET. The pen's ribbon is crimson, the bars are steel and labelled 7.5 cm each, and the coupler plate is the grey triangle the pen rides on.](docs/card.png)
+![Sheet 3, solved: the coupler curve hangs in a loop with its three gates ticked green and the sheet stamped LINE SET. The pen's ribbon is crimson, the bars are steel and labelled 7.5 cm each, and the coupler plate is the steel triangle the pen rides on.](docs/card.png)
 
 ![The fourth sheet in the page around it: the inversor's cell on the vertical line it draws, the legend on the right teaching the colour language, and the readout along the bottom printing crank coverage, pen x and the straightness ratio.](docs/desktop.png)
 
@@ -27,7 +27,7 @@ Sheet 1 is a circle, because a welded pen can only ever be that. Sheet 2 moves o
 
 - **Drag the dashed ring** on the crank to turn the machine by hand; **Turn** starts and stops the auto-turn. The ribbon is the whole sweep of one revolution, with the ink behind the pen still wet.
 - **Drag a dashed pivot** to move a ground pin. Bars keep their length, so the path changes shape instead of the bars bending.
-- **Land the ribbon on every blue gate** to set the line. Gates are a fixed *pixel* radius, because a fingertip is a pixel fact and the paper is a centimetre one.
+- **Land the ribbon on every blue gate** to set the line. Gates are a fixed *pixel* radius, because a fingertip is a pixel fact and the paper is a centimetre one. A gate the ribbon missed by 1.5 cm or less prints how far short it was, tied back to the point that came nearest: 9 mm short and 4 cm short want different moves, and before this the two looked identical.
 - **Cut three bars on the rack** on the fifth sheet -- crank, coupler, rocker, in millimetre steps, with the ground pin welded at 7 cm. Flatter wants a longer coupler; the paper refuses one.
 - **Share the rig you cut** with the button in the header on the fifth sheet: the address carries nothing but the three bar lengths, so flatness and gates are re-measured by the copy your visitor opens rather than sent with the link -- a rig cannot arrive bragging. A rig the rack cannot cut is refused, with the reason in the card and the sliders left at the sheet's own defaults. It needs no storage and works from `file://`.
 - **Five sheets**, remembered as you clear them; **Reset pivots** puts the pins back where the sheet started, and **Reset the rack** the bar lengths.
