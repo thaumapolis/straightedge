@@ -66,7 +66,19 @@ async function openPage (browser, viewport, mobile) {
 }
 
 /** Ink on the canvas, counted in the browser. A blank page has exactly one colour. */
+/**
+ * Wait for a painted frame, so a read below sees ink rather than the blank the last resize left.
+ *
+ * Setting canvas.width clears the bitmap, and a fit() driven by a ResizeObserver can land between
+ * the pose an evaluate just took and the getImageData that follows it. The rAF loop redraws a frame
+ * later, so the frame to read is the second one.
+ */
+async function repainted (page) {
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+}
+
 async function ink (page) {
+  await repainted(page);
   return page.evaluate(() => {
     const canvas = document.getElementById('paper');
     const ctx = canvas.getContext('2d');
@@ -109,6 +121,7 @@ async function screenOf (page, box, x, y) {
  * the gate and not somewhere the same hue happens to appear.
  */
 async function inkIn (page, spots, kind) {
+  await repainted(page);
   return page.evaluate(({ spots, kind }) => {
     const canvas = document.getElementById('paper');
     const dpr = canvas.width / canvas.clientWidth;
@@ -259,7 +272,7 @@ if (!blocked) {
     // The solutions come from src/levels.js, the same table the page is built from, so a level
     // cannot pass here by agreeing with a copy of its own answer. The angles are chosen where each
     // ribbon is well into its stroke, so a frame cannot record a pen parked on a single point.
-    const angles = { 'first-swing': 0.55, 'four-bar': 1.0, 'nearly-straight': 3.77, 'inversor': 0.79 };
+    const angles = { 'first-swing': 0.55, 'four-bar': 1.0, 'nearly-straight': 3.77, 'inversor': 0.79, 'cut-your-own': 2.1 };
     for (const lv of levels) {
       await page.evaluate((s) => window.straightedge.pose(s), { level: lv.id, knobs: lv.solution, theta: angles[lv.id] });
       const won = await page.evaluate(() => window.straightedge.state());
@@ -275,6 +288,75 @@ if (!blocked) {
           ratio !== null && Number(ratio[1].replace(/,/g, '')) > 1e9, won.readout.join(' | '));
       }
       await frame(page, `desktop-${lv.id}`);
+    }
+
+    console.log('\n== the rack cuts bars, and the sheet decides ==');
+    {
+      const rackLevel = levels.find((l) => l.rack !== undefined);
+      ok('a level is defined where the player cuts the bars', rackLevel !== undefined);
+
+      await page.evaluate(() => window.straightedge.pose({ level: 'first-swing' }));
+      ok('the rack stays hidden while the kit is fixed',
+        await page.evaluate(() => document.getElementById('rack').hidden));
+
+      const posed = { level: rackLevel.id, knobs: rackLevel.start, theta: 0.9 };
+      await page.evaluate((s) => window.straightedge.pose(s), posed);
+      const shown = await page.evaluate(() => ({
+        hidden: document.getElementById('rack').hidden,
+        sliders: document.querySelectorAll('#rack input[type=\"range\"]').length,
+        labels: [...document.querySelectorAll('#rack .rack-item label')].map((n) => n.textContent),
+      }));
+      ok('the rack shows one slider per bar', shown.hidden === false && shown.sliders === rackLevel.rack.length,
+        `${shown.sliders} sliders: ${shown.labels.join(' | ')}`);
+      const targets = await page.evaluate(() => [...document.querySelectorAll('#rack input[type=\"range\"]')]
+        .map((i) => Math.min(i.getBoundingClientRect().width, i.getBoundingClientRect().height)));
+      // The length is checked inside the assertion: an empty list passes every(), and a rack of no
+      // sliders is exactly the failure that would otherwise be reported green.
+      ok('every slider is a tap target on the finger-size scale',
+        targets.length === rackLevel.rack.length && targets.every((d) => d >= 44),
+        `${targets.length} sliders at ${targets.map((d) => d.toFixed(0)).join('/')} px`);
+
+      // The frame a player arrives in, which every other rack frame is a pose away from: the rack
+      // at the lengths the sheet hands them, and not yet won.
+      const arrival = await page.evaluate(() => window.straightedge.state());
+      ok('the sheet hands over the rack at the lengths it starts with',
+        rackLevel.rack.every((b) => arrival.knobs[b.key] === rackLevel.start[b.key]),
+        `${rackLevel.rack.map((b) => `${b.key} ${arrival.knobs[b.key]}`).join(', ')}`);
+      ok('and arrives short of the line, so there is something to do',
+        arrival.solved === false && arrival.hits.filter(Boolean).length < arrival.gates,
+        `${arrival.hits.filter(Boolean).length} of ${arrival.gates} gates met`);
+      await frame(page, 'desktop-rack-start');
+
+      // Keyboard steps, so the control is checked as an input and not as a picture of one: five
+      // steps of 0.1 cm on the coupler has to move the machine, the number, and the ribbon.
+      const coupler = page.locator('#rack .rack-item').nth(1).locator('input');
+      await coupler.focus();
+      const before = await page.evaluate(() => window.straightedge.state());
+      for (let i = 0; i < 5; i += 1) await page.keyboard.press('ArrowRight');
+      const after = await page.evaluate(() => window.straightedge.state());
+      ok('the coupler slider is keyboard operable', Math.abs(after.knobs.coupler - before.knobs.coupler - 0.5) < 1e-9,
+        `${before.knobs.coupler} to ${after.knobs.coupler} cm`);
+      ok('and moving it changes the curve the page measures', before.readout.join(' ') !== after.readout.join(' '),
+        `${before.readout.join(' | ')}  ->  ${after.readout.join(' | ')}`);
+
+      // The whole point of the sheet: a rig can cross every gate and still not count, because the
+      // drawing does not fit on the paper. 1.6 / 11.0 / 6.5 is one of those, measured over the rack.
+      const overflow = await page.evaluate((knobs) => {
+        window.straightedge.pose({ level: 'cut-your-own', knobs, theta: 0.9 });
+        return window.straightedge.state();
+      }, { crank: 1.6, coupler: 11.0, rocker: 6.5 });
+      ok('a rig that crosses every gate but hangs off the sheet is not a win',
+        overflow.hits.every(Boolean) && overflow.offSheet > 0 && overflow.solved === false,
+        `${overflow.hits.filter(Boolean).length} gates, ${overflow.offSheet.toFixed(2)} cm past the edge`);
+      await frame(page, 'desktop-rack-off-sheet');
+
+      await page.evaluate((s) => window.straightedge.pose(s), { ...posed, knobs: rackLevel.solution });
+      const cut = await page.evaluate(() => window.straightedge.state());
+      ok('the answer wins with the whole rig on the paper', cut.solved && cut.offSheet === 0,
+        `${cut.hits.filter(Boolean).length} gates, ${cut.offSheet.toFixed(2)} cm off`);
+      ok('and it prints the straightness it reached, flatter than sheet 3',
+        /flattest 4 cm: 0?\.0\d+ mm/.test(cut.readout.join(' ')), cut.readout.join(' | '));
+      await frame(page, 'desktop-rack-solved');
     }
 
     console.log('\n== a jam is painted, not left blank ==');
@@ -363,6 +445,34 @@ if (!blocked) {
     ok(`the phone shows a won sheet too`, stamped.solved,
       `${stamped.hits.filter(Boolean).length} of ${stamped.gates} gates met`);
     await frame(page, `phone-${name}-won`);
+
+    // The rack under a thumb: the sliders have to be big enough to hit, and a tap on the track has
+    // to set a bar, because on a phone a tap is the only gesture a player has.
+    await page.evaluate(() => window.straightedge.pose({ level: 'cut-your-own' }));
+    const rackShown = await page.evaluate(() => {
+      const sliders = [...document.querySelectorAll('#rack input[type="range"]')];
+      const bar = document.getElementById('rack').getBoundingClientRect();
+      return {
+        hidden: document.getElementById('rack').hidden,
+        boxes: sliders.map((i) => { const r = i.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }),
+        footer: document.querySelector('footer').getBoundingClientRect().bottom,
+        inner: window.innerHeight,
+      };
+    });
+    ok(`the rack shows on the phone in ${name}`, rackShown.hidden === false && rackShown.boxes.length === 3,
+      `${rackShown.boxes.length} sliders`);
+    ok('every slider is a finger on the phone', rackShown.boxes.every((b) => b.h >= 44 && b.w >= 60),
+      rackShown.boxes.map((b) => `${Math.round(b.w)}x${Math.round(b.h)}`).join(' / '));
+    ok('and the rack does not push the footer off the screen', rackShown.footer <= rackShown.inner + 1,
+      `footer bottom ${Math.round(rackShown.footer)} of ${rackShown.inner}`);
+
+    const rackBefore = await page.evaluate(() => window.straightedge.state());
+    const track = rackShown.boxes[1];
+    await page.touchscreen.tap(track.x + track.w * 0.25, track.y + track.h / 2);
+    const rackSet = await page.evaluate(() => window.straightedge.state());
+    ok('a thumb on the track sets the coupler', rackSet.knobs.coupler !== rackBefore.knobs.coupler,
+      `${rackBefore.knobs.coupler} to ${rackSet.knobs.coupler} cm, readout ${rackSet.readout.join(' | ')}`);
+    await frame(page, `phone-${name}-rack`);
     await context.close();
   }
 
