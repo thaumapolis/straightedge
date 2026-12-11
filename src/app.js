@@ -9,6 +9,7 @@
 import { levels, rigFor, viewOf, offSheetOf, GATE_REACH } from './levels.js';
 import { draw, viewport } from './draw.js';
 import { flattest, summary } from './measure.js';
+import { encode, decode } from './link.js';
 
 const SAMPLES = 420;
 const TURN_SECONDS = 7;
@@ -32,6 +33,11 @@ const els = {
   helper: document.getElementById('helper'),
   welcome: document.getElementById('welcome'),
   start: document.getElementById('start'),
+  share: document.getElementById('share'),
+  shareBox: document.getElementById('sharebox'),
+  shareUrlField: document.getElementById('shareurl'),
+  shareDone: document.getElementById('sharedone'),
+  linkNote: document.getElementById('linknote'),
 };
 const ctx = els.canvas.getContext('2d');
 
@@ -50,6 +56,8 @@ const state = {
   // The flattest curve drawn since the page opened. There is no storage to write a record to, so
   // this is said out loud rather than kept: it resets with the tab like everything else.
   best: null,
+  // The three lengths that arrived in the address, for as long as the rack still matches them.
+  link: null,
 };
 
 let rig = null;
@@ -78,6 +86,7 @@ function rebuild () {
   paintRack();
   paintReadout();
   paintChrome();
+  paintShare();
 }
 
 function paintChrome () {
@@ -94,6 +103,8 @@ function paintChrome () {
   els.turn.textContent = `Turn: ${state.playing ? 'on' : 'off'}`;
   els.turn.setAttribute('aria-pressed', String(state.playing));
   els.reset.textContent = level().rack === undefined ? 'Reset pivots' : 'Reset the rack';
+  // Sharing only means something about a rack: on the other sheets there is nothing the player cut.
+  els.share.hidden = level().rack === undefined;
 }
 
 /**
@@ -153,6 +164,7 @@ function buildRack () {
     input.step = String(knob.step);
     input.setAttribute('aria-label', `${knob.label} length in centimetres`);
     input.addEventListener('input', () => {
+      state.link = null;
       state.knobs[knob.key] = Number(input.value);
       state.lastPose = null;
       rebuild();
@@ -167,6 +179,13 @@ function paintReadout () {
   const lines = summary(level(), rig, trace, SAMPLES);
   // The chase needs somewhere to go after the gates are met, so the best curve the sheet has held
   // this session sits beside the number the player is trying to beat.
+  // A rig that arrived by link says where it came from, until a thumb changes one of its lengths.
+  if (level().rack !== undefined && state.link !== null) {
+    lines.push({
+      label: 'from a link',
+      value: `${level().rack.map((k) => state.link[k.key].toFixed(1)).join(' / ')} cm`,
+    });
+  }
   if (level().rack !== undefined && state.best !== null) {
     const mm = state.best * 10;
     lines.push({ label: 'best on this sheet', value: `${mm.toFixed(mm < 1 ? 2 : 1)} mm` });
@@ -178,6 +197,31 @@ function paintReadout () {
     span.append(key, ` ${l.value}`);
     return span;
   }));
+}
+
+/**
+ * The address that carries the rig: this page, with the three lengths on the end.
+ *
+ * Written while the box is open, so the address bar and the text a player copies can never disagree
+ * about which rig is on the paper. `replaceState` comes first because dragging a thumb should not
+ * push a history entry per millimetre. A document in an opaque-origin frame -- and, on some
+ * browsers, a `file:` page -- refuses that write, which is precisely why the box exists rather than
+ * a note to "copy the address".
+ */
+function paintShare () {
+  if (els.shareBox.hidden) return;
+  const frag = `#${encode(level().rack, state.knobs)}`;
+  els.shareUrlField.value = `${location.href.split('#')[0]}${frag}`;
+  try {
+    history.replaceState(null, '', frag);
+  } catch {
+    try {
+      location.hash = frag;
+    } catch {
+      // No address this page may write. The box still carries the link, which is the part that gets
+      // copied, so a refused write costs the address bar and nothing else.
+    }
+  }
 }
 
 let canvasDpr = 0;
@@ -243,6 +287,7 @@ function frame (now) {
 
 function loadLevel (index) {
   state.index = Math.max(0, Math.min(levels.length - 1, index));
+  state.link = null;
   state.knobs = structuredClone(level().start);
   state.theta = 0;
   state.lastPose = null;
@@ -320,6 +365,7 @@ els.turn.addEventListener('click', () => {
 });
 
 els.reset.addEventListener('click', () => {
+  state.link = null;
   state.knobs = structuredClone(level().start);
   state.theta = 0;
   state.lastPose = null;
@@ -336,7 +382,31 @@ els.help.addEventListener('click', () => {
 });
 
 els.start.addEventListener('click', () => {
+  els.linkNote.hidden = true;
   els.welcome.hidden = true;
+});
+
+els.share.addEventListener('click', () => {
+  els.shareBox.hidden = false;
+  els.share.setAttribute('aria-expanded', 'true');
+  paintShare();
+  els.shareUrlField.select();
+  // The rig lives at the end of the address, and an address that shows only where the file is reads
+  // as a broken link. select() picks the whole thing up so a copy takes everything; this just makes
+  // the part a player is choosing between rigs actually visible.
+  els.shareUrlField.scrollLeft = els.shareUrlField.scrollWidth;
+});
+
+function closeShare () {
+  els.shareBox.hidden = true;
+  els.share.setAttribute('aria-expanded', 'false');
+  els.share.focus();
+}
+
+els.shareDone.addEventListener('click', closeShare);
+els.shareBox.addEventListener('click', (e) => {
+  // The card is the box's only child, so a click that is not on it is the desk behind.
+  if (e.target === els.shareBox) closeShare();
 });
 
 els.levels.replaceChildren(...levels.map((l, i) => {
@@ -352,7 +422,35 @@ els.levels.replaceChildren(...levels.map((l, i) => {
 
 new ResizeObserver(fit).observe(els.stage);
 
+/**
+ * The rig in the address, if there is one.
+ *
+ * Read once, before the first frame: a fragment is a request about how to start rather than a value
+ * to track. A rig that can be cut lands on the rack sheet with its welcome already dismissed,
+ * because whoever follows a link has been told what it is. A rig that cannot be cut lands there too,
+ * with the reason in the card -- the player who was promised a machine still has to be told why the
+ * paper is empty of it.
+ */
+function arriveFromAddress () {
+  const at = levels.findIndex((l) => l.rack !== undefined);
+  if (at === -1) return;
+  const read = decode(levels[at].rack, location.hash);
+  if (read.kind === 'absent') return;
+  loadLevel(at);
+  if (read.kind === 'rig') {
+    state.link = read.knobs;
+    state.knobs = structuredClone(read.knobs);
+    state.lastPose = null;
+    rebuild();
+    els.welcome.hidden = true;
+    return;
+  }
+  els.linkNote.textContent = `The address asked for a rig on this sheet, and the rack cannot cut it: ${read.reason}.`;
+  els.linkNote.hidden = false;
+}
+
 loadLevel(0);
+arriveFromAddress();
 requestAnimationFrame(frame);
 
 /**
@@ -377,6 +475,22 @@ window.straightedge = {
     fit();
     render();
   },
+  /**
+   * Stop the crank, at this angle if one is given.
+   *
+   * `pose` resets the knobs when it is not handed any, which is right for a check that names a whole
+   * machine and wrong for one that only wants the crank to hold still. A frame taken from a rig the
+   * page arrived with has to be parked, not re-posed, or it is a picture of a moment rather than of
+   * a pose and no two runs agree.
+   */
+  park (theta) {
+    if (theta !== undefined) state.theta = theta;
+    state.playing = false;
+    state.lastPose = null;
+    paintChrome();
+    render();
+  },
+
   /** What the last frame drew, in centimetres: the pose it used and the paper it mapped it onto. */
   drawing () {
     return { posed: state.drawn.pose !== null, jammed: state.drawn.jammed, box: viewOf(level()), pose: state.drawn.pose };

@@ -9,7 +9,7 @@ There is no straight edge in this box. There are metal bars of a length that nev
 
 ![The fourth sheet in the page around it: the inversor's cell on the vertical line it draws, the legend on the right teaching the colour language, and the readout along the bottom printing crank coverage, pen x and the straightness ratio.](docs/desktop.png)
 
-One self-contained `index.html`, 32.5 KB, no build step to use it, no network, no storage, no sibling files. It works from `file://` inside a sandboxed frame with an opaque origin.
+One self-contained `index.html`, 39.2 KB, no build step to use it, no network, no storage, no sibling files. It works from `file://` inside a sandboxed frame with an opaque origin.
 
 ## What you are looking at
 
@@ -29,6 +29,7 @@ Sheet 1 is a circle, because a welded pen can only ever be that. Sheet 2 moves o
 - **Drag a dashed pivot** to move a ground pin. Bars keep their length, so the path changes shape instead of the bars bending.
 - **Land the ribbon on every blue gate** to set the line. Gates are a fixed *pixel* radius, because a fingertip is a pixel fact and the paper is a centimetre one.
 - **Cut three bars on the rack** on the fifth sheet -- crank, coupler, rocker, in millimetre steps, with the ground pin welded at 7 cm. Flatter wants a longer coupler; the paper refuses one.
+- **Share the rig you cut** with the button in the header on the fifth sheet: the address carries nothing but the three bar lengths, so flatness and gates are re-measured by the copy your visitor opens rather than sent with the link -- a rig cannot arrive bragging. A rig the rack cannot cut is refused, with the reason in the card and the sliders left at the sheet's own defaults. It needs no storage and works from `file://`.
 - **Five sheets**, remembered as you clear them; **Reset pivots** puts the pins back where the sheet started, and **Reset the rack** the bar lengths.
 
 The chips along the bottom are measurements of the machine you are looking at — how much of the turn assembles, how far the pen's x swings, how far the flattest stretch is from a rule — not labels for the level's description.
@@ -37,13 +38,13 @@ Two of them are worth reading closely. **`crank: jams: 62% of the turn assembles
 
 ## What it gets right, and what it does not
 
-Measured by `nix develop --command bash tools/check.sh --browser`, in CI, on every push — 24 geometry checks, 33 level checks and 105 browser checks:
+Measured by `nix develop --command bash tools/check.sh --browser`, in CI, on every push — 24 mechanism checks, 33 level checks, 28 link checks and 128 browser checks:
 
 - The inversor's traced curve is **3.9e-14 cm off a straight line across a 13.30 cm stroke**: round-off, not a tolerance. `OP × OQ` measures 16.000000000 against the 16 the theorem asks for, and the line sits at x = 4.444444444 against `(R² − p²) / 2|OC|` = 4.444444444.
 - A jam is where the arithmetic says it is. On the inversor, **62.8% of the turn assembles** against **62.5%** computed from the bar lengths; on a non-Grashof four-bar the gaps are at the angles Grashof's rule names.
 - When nothing fits, the fallback pose is a real pose: both bars keep their length to 0.0e+0 cm, the crank stays on its circle, and the angle is within one 5° probe of the boundary `acos(1/8)` where the loop starts closing. A rig that can never assemble returns no pose rather than a picture.
 - **Every gate was measured off its own level's solved trace** (all within 0.012 cm), so a level cannot be advertised as winnable by a hand-placed target nobody could hit.
-- Nineteen golden frames — desktop, and a phone held both ways up, including a phone showing a *won* sheet and a phone showing the rack with a thumb on it — are compared at 2/255 per channel over at most 0.2% of pixels. The rack is baselined in the state a player arrives in, unsolved, as well as won and refused, because a set of solved frames would not notice a sheet that opens already finished. No wall clock enters a baseline: the crank is parked through the page's own `window.straightedge.pose` seam, which is what a run on a loaded runner used to disagree about. Layout is asserted in the state that costs the most height -- rack open, on three phone shapes -- and asks each box whether its own content fits its own box: a footer clipped at the bottom edge of the screen passes a bottom-vs-`innerHeight` check, because the box is on screen while its lines are not.
+- Twenty golden frames — desktop, and a phone held both ways up, including a phone showing a *won* sheet and a phone showing the rack with a thumb on it — are compared at 2/255 per channel over at most 0.2% of pixels. The rack is baselined in the state a player arrives in, unsolved, as well as won and refused, because a set of solved frames would not notice a sheet that opens already finished. No wall clock enters a baseline: the crank is parked through the page's own `window.straightedge.pose` seam, which is what a run on a loaded runner used to disagree about. Layout is asserted in the state that costs the most height -- rack open, on three phone shapes -- and asks each box whether its own content fits its own box: a footer clipped at the bottom edge of the screen passes a bottom-vs-`innerHeight` check, because the box is on screen while its lines are not.
 
 Honest limitations:
 

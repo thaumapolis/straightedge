@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ensureDir, comparePng, goldenDir, listGoldens, readBaseline, shouldUpdate, writeBaseline } from './golden.mjs';
 import { levels, viewOf } from '../src/levels.js';
+import { encode } from '../src/link.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const shots = path.resolve(process.argv[2] ?? path.join(root, '.tmp/shots'));
@@ -58,7 +59,9 @@ async function openBrowser (pw) {
   return engine.launch(launchOptions);
 }
 
-async function openPage (browser, viewport, mobile) {
+// `hash` opens the page as an address that already carries something, which is the only way to see
+// what a player meets when they follow a link rather than typing a URL.
+async function openPage (browser, viewport, mobile, hash = '') {
   const context = await browser.newContext({
     viewport,
     deviceScaleFactor: 2,
@@ -69,7 +72,7 @@ async function openPage (browser, viewport, mobile) {
   page.on('console', (m) => {
     if (m.type() === 'error') note(`console error: ${m.text()}`);
   });
-  await page.goto(pathToFileURL(path.join(root, 'index.html')).href, { waitUntil: 'load' });
+  await page.goto(pathToFileURL(path.join(root, 'index.html')).href + hash, { waitUntil: 'load' });
   await page.waitForFunction('window.straightedge !== undefined');
   return { context, page };
 }
@@ -214,6 +217,12 @@ if (!blocked) {
     const words = await page.textContent('.card');
     ok('it says what to do in plain words', /drag/i.test(words) && /crank/i.test(words) && /gate/i.test(words),
       words.replace(/\s+/g, ' ').slice(0, 68));
+    // The arrival claim is checked as state, and the picture is taken with the crank held: the
+    // overlay is translucent, so a welcome frame of a turning crank is a different picture every
+    // run, which is the one kind of red that teaches nobody anything.
+    ok('a fresh page opens with the crank already turning',
+      await page.evaluate(() => window.straightedge.state().playing));
+    await page.evaluate(() => window.straightedge.park(0.9));
     await frame(page, 'desktop-welcome');
 
     await page.click('#start');
@@ -307,6 +316,8 @@ if (!blocked) {
       await page.evaluate(() => window.straightedge.pose({ level: 'first-swing' }));
       ok('the rack stays hidden while the kit is fixed',
         await page.evaluate(() => document.getElementById('rack').hidden));
+      ok('and so does the share button, because nothing has been cut yet',
+        await page.evaluate(() => document.getElementById('share').hidden));
 
       const posed = { level: rackLevel.id, knobs: rackLevel.start, theta: 0.9 };
       await page.evaluate((s) => window.straightedge.pose(s), posed);
@@ -396,6 +407,93 @@ if (!blocked) {
     await context.close();
   }
 
+  // ---- a rig that arrives by link ----
+  // The one part of the page that starts somewhere other than the first sheet, and the only claim
+  // here that could be faked by an author: "send someone your rig" is easy to draw and hard to make
+  // true, because the flatness has to be measured again where the link lands rather than carried in
+  // it. So the checks below open a URL and ask what arrived.
+  {
+    const sheet = levels.find((l) => l.rack !== undefined);
+    const rig = `#${encode(sheet.rack, sheet.solution)}`;
+    const { page, context } = await openPage(browser, DESKTOP, false, rig);
+    console.log(`\n== a rig that arrived in an address (${rig}) ==`);
+
+    const landed = await page.evaluate(() => window.straightedge.state());
+    ok('the address opens on the sheet that can hold the rig', landed.level === sheet.id, landed.level);
+    ok('every length arrives as it was sent',
+      sheet.rack.every((k) => landed.knobs[k.key] === sheet.solution[k.key]),
+      sheet.rack.map((k) => `${k.key} ${landed.knobs[k.key]}`).join(', '));
+    ok('and the arrival card stays out of the way of a rig somebody was sent', landed.welcomeHidden);
+
+    const said = landed.readout.join(' | ');
+    ok('the page says where the rig came from', said.includes('from a link'), said);
+    const mm = Number((said.match(/flattest 4 cm: ([\d.]+) mm/) ?? [])[1] ?? Number.POSITIVE_INFINITY);
+    // The rack opens 0.82 mm off a rule and the answer is 0.058: a number under 0.1 mm can only be
+    // the solver measuring the flat rig, not a page that loaded a hash and printed the default.
+    ok('and measures the line this rig draws, not the one the sheet opens with', mm < 0.1, `${mm} mm off a rule`);
+    // Parked before it is looked at: this page starts with the crank turning, and a frame of a turn
+    // is a different picture every run.
+    await page.evaluate(() => window.straightedge.park(0.9));
+    ok('the parked rig is still the one that arrived',
+      await page.evaluate(() => {
+        const s = window.straightedge.state();
+        return !s.playing && s.posed && s.knobs.coupler === 10.7;
+      }));
+    await frame(page, 'desktop-rig-from-link');
+
+    await page.click('#share');
+    const shown = await page.evaluate(() => ({
+      value: document.getElementById('shareurl').value,
+      href: location.href,
+      open: !document.getElementById('sharebox').hidden,
+      expanded: document.getElementById('share').getAttribute('aria-expanded'),
+    }));
+    ok('Share hands over an address ending in the three lengths', shown.open && shown.value.endsWith(rig), shown.value);
+    ok('and the address bar says the same thing as the box a player copies', shown.href === shown.value,
+      `bar ${shown.href} vs box ${shown.value}`);
+    ok('the button knows it is open', shown.expanded === 'true');
+
+    // A link that goes stale is a lie waiting to happen: move a bar and both carriers must follow.
+    await page.locator('#rack input[type="range"]').nth(1).press('ArrowLeft');
+    const moved = await page.evaluate(() => ({
+      value: document.getElementById('shareurl').value,
+      href: location.href,
+      readout: window.straightedge.state().readout.join(' | '),
+    }));
+    const wanted = `#${encode(sheet.rack, { ...sheet.solution, coupler: sheet.solution.coupler - sheet.rack[1].step })}`;
+    ok('a thumb on a slider moves the shared address with it', moved.value.endsWith(wanted), `${wanted} vs ${moved.value}`);
+    ok('and the address bar with it', moved.href === moved.value, `${moved.href} vs ${moved.value}`);
+    ok('while the rig no longer claims to be the one that arrived', !moved.readout.includes('from a link'),
+      moved.readout);
+
+    await page.click('#sharedone');
+    ok('and Back to the drawing closes it', await page.evaluate(() => document.getElementById('sharebox').hidden));
+    await context.close();
+  }
+
+  // An address that asks for a bar the rack cannot cut must not arrive with a *different* rig and
+  // the same confident numbers: the reason goes in the card, and the rack stays where it started.
+  {
+    const sheet = levels.find((l) => l.rack !== undefined);
+    const bad = '#cut=2.0,14.0,6.8';
+    const { page, context } = await openPage(browser, DESKTOP, false, bad);
+    console.log(`\n== an address the rack cannot cut (${bad}) ==`);
+    const refused = await page.evaluate(() => window.straightedge.state());
+    ok('the player still lands on the sheet they were sent to', refused.level === sheet.id, refused.level);
+    ok('but the coupler is the one the sheet starts with, not the one asked for',
+      refused.knobs.coupler === sheet.start.coupler, `${refused.knobs.coupler} cm`);
+    const note = await page.evaluate(() => ({
+      shown: !document.getElementById('linknote').hidden,
+      text: document.getElementById('linknote').textContent,
+      welcome: !document.getElementById('welcome').hidden,
+    }));
+    ok('and the card explains the refusal in plain words', note.shown && note.welcome
+      && note.text.includes('14.0') && note.text.includes('13.0'), note.text);
+    await page.click('#start');
+    ok('Start gets on with it', await page.evaluate(() => document.getElementById('welcome').hidden));
+    await context.close();
+  }
+
   // ---- phone: touch reaches the app, and the layout keeps its promises ----
   // 667x375 is a real phone held sideways and the tightest budget the rail ever gets. Asserted,
   // not baselined: four more pictures to review would buy nothing the numbers do not already hold.
@@ -417,6 +515,9 @@ if (!blocked) {
     ok('the card fits the phone screen', card !== null && card.x >= -0.5 && card.y >= -0.5
       && card.right <= viewport.width + 1 && card.bottom <= viewport.height + 1,
       card === null ? 'no .card' : `${Math.round(card.w)}x${Math.round(card.h)} in ${viewport.width}x${viewport.height}`);
+    ok('a fresh phone page opens with the crank already turning',
+      await page.evaluate(() => window.straightedge.state().playing));
+    await page.evaluate(() => window.straightedge.park(0.9));
     if (shot) await frame(page, `phone-${name}-welcome`);
 
     // A tap is the only way in on a phone: this proves touch reaches the app at all.
@@ -427,11 +528,13 @@ if (!blocked) {
     const footer = await rectOf(page, 'footer');
     ok('the footer sits inside the screen', footer !== null && footer.bottom <= viewport.height + 1,
       `bottom ${Math.round(footer?.bottom ?? 0)} of ${viewport.height}`);
-    const buttons = await page.evaluate(() => [...document.querySelectorAll('footer button')].map((b) => ({
-      label: b.textContent.trim(),
-      h: Math.round(b.getBoundingClientRect().height),
-      w: Math.round(b.getBoundingClientRect().width),
-    })));
+    // Only the controls that are on screen: a button the page hides between sheets has no box, and
+    // a 0x0 tap target is not a failure of the controls a player can actually reach.
+    const buttons = await page.evaluate(() => [...document.querySelectorAll('footer button, header button')]
+      .filter((n) => n.getClientRects().length > 0)
+      .map((n) => ({ label: n.textContent.trim(),
+        h: Math.round(n.getBoundingClientRect().height),
+        w: Math.round(n.getBoundingClientRect().width) })));
     const small = buttons.filter((b) => b.h < 44 || b.w < 40);
     ok('every control is a tap target', small.length === 0, small.map((b) => `${b.label} ${b.w}x${b.h}`).join(', ') || `${buttons.length} controls`);
 

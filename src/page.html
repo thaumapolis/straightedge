@@ -174,8 +174,13 @@
   .spacer { flex: 1 1 auto; }
 
   #help { min-width: var(--tap); padding: 0 12px; }
+  /* Same padding and font as ?, and for the same reason: .row aligns its children on the baseline,
+     so a button set in a different size moves the whole title row by a pixel and the drawing --
+     centred under it in the screenshot -- moves with it. */
+  #share { padding: 0 12px; }
 
-  #welcome {
+  #welcome,
+  #sharebox {
     position: absolute;
     inset: 0;
     display: grid;
@@ -185,7 +190,26 @@
     z-index: 3;
   }
 
-  #welcome[hidden] { display: none; }
+  #welcome[hidden],
+  #sharebox[hidden] { display: none; }
+
+  /* The address is copied, not read: monospace so a truncated 0.1 is not mistaken for a 1, and a
+     full 44 px of height so a thumb can hold it still long enough to copy. */
+  #shareurl {
+    display: block;
+    width: 100%;
+    min-height: var(--tap);
+    margin: 0 0 10px;
+    padding: 10px 12px;
+    font: 12px/1.4 "DejaVu Sans Mono", ui-monospace, monospace;
+    color: var(--ink);
+    background: #fffdf8;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+
+  /* A refusal is printed where the page already explains itself, and in the pen's red. */
+  #linknote { color: var(--pen); }
 
   .card {
     background: var(--paper);
@@ -249,7 +273,7 @@
      player needs on arrival, so the sentence about how many sheets there are -- a teaser, and
      still on the upright phone -- is the thing that goes, along with some of the padding. */
   @media (max-height: 420px) {
-    .card p:last-of-type { display: none; }
+    #welcome .card p:last-of-type { display: none; }
     .card { padding: 12px 14px; }
     .card p { margin-bottom: 8px; }
     .card li { margin: 2px 0; }
@@ -264,6 +288,11 @@
     <div class="row">
       <h1>Straightedge <span id="level-name"></span></h1>
       <span class="spacer"></span>
+      <!-- A utility about the page, not about the machine, so it sits with the ? rather than in the
+           footer: sideways the footer is the stage's height, and 44 px spent there comes straight off
+           the paper. -->
+      <button id="share" type="button" hidden aria-expanded="false" aria-controls="shareurl"
+        title="Share this rig as an address">Share</button>
       <button id="help" type="button" aria-label="What am I looking at?">?</button>
     </div>
     <p id="brief"></p>
@@ -292,6 +321,7 @@
       <button id="turn" type="button" aria-pressed="true">Turn: on</button>
       <button id="reset" type="button">Reset pivots</button>
       <button id="next" type="button" disabled>Next level</button>
+
     </div>
     <div id="readout"></div>
   </footer>
@@ -299,6 +329,7 @@
 
 <div id="welcome">
   <div class="card">
+    <p id="linknote" hidden></p>
     <h2>No straight edge in this box.</h2>
     <p>You have metal bars of fixed length, pivots you can place, and one crank. The <strong>red pen</strong> is bolted to the moving parts and paints wherever it goes.</p>
     <ul>
@@ -308,6 +339,16 @@
     </ul>
     <p>Five sheets. The first is a circle. The fourth draws a line that is <em>exactly</em> straight, and the page prints the number that proves it. The last one hands you the bar cutter.</p>
     <button class="go" id="start" type="button">Start with the first level</button>
+  </div>
+</div>
+
+<div id="sharebox" hidden>
+  <div class="card" role="dialog" aria-labelledby="share-title">
+    <h2 id="share-title">This rig, as an address.</h2>
+    <p>It carries the <strong>three lengths</strong> and nothing else -- not the flatness, not the gates. Whoever opens it measures the line again with their own copy of this arithmetic, so a rig cannot arrive bragging.</p>
+    <input id="shareurl" type="text" readonly aria-label="Address that carries these three lengths">
+    <p>Tap the box to hold it, copy it, then tap outside or press the button to go back to the drawing.</p>
+    <button class="go" id="sharedone" type="button">Back to the drawing</button>
   </div>
 </div>
 
