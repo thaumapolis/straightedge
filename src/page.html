@@ -210,6 +210,52 @@
     .card h2 { font-size: 17px; }
     .card p, .card li { font-size: 13.5px; }
   }
+  /* Held sideways the paper is height-bound and the footer was spending the axis the drawing
+     needed: with the rack open the stage was 145 px tall, so an 11.77 cm sheet drew at 12 px per
+     centimetre against 28 px upright. Down the right the same sheet draws at 28 px again. The
+     rail costs the paper nothing -- sideways the sheet stays height-bound until the rail reaches
+     28rem at this viewport -- so it is wide enough to keep Turn, Reset and Next on one row, and
+     it spans both grid rows because its three slider rows, two button rows and four readout
+     lines want 308 of the 390 px. A rail clipped at the bottom edge is the failure this shape
+     avoids: the readout is where the answer is. */
+  @media (max-height: 460px) {
+    #sheet {
+      grid-template-columns: minmax(0, 1fr) min(24rem, 52vw);
+      grid-template-rows: auto minmax(0, 1fr);
+    }
+    header { grid-column: 1; grid-row: 1; }
+    #stage { grid-column: 1; grid-row: 2; }
+    footer {
+      grid-column: 2;
+      grid-row: 1 / -1;
+      display: grid;
+      grid-template-rows: auto auto minmax(0, 1fr);
+      align-content: start;
+      gap: 8px;
+      overflow: hidden;
+      border-inline-start: 1px solid var(--line);
+    }
+    /* One bar to a row with its label and its length at either end; three stacked
+       label-plus-slider pairs would cost the rail 132 px of labels before a bar appeared. */
+    #rack { grid-template-columns: minmax(0, 1fr); gap: 0; padding-top: 0; }
+    .rack-item { display: grid; grid-template-columns: 6.2rem minmax(0, 1fr); align-items: center; gap: 8px; }
+    /* 12.5 px is what keeps the three actions together at rail width. */
+    footer button { font-size: 12.5px; padding-inline: 8px; }
+    #readout { font-size: 11.5px; line-height: 1.4; }
+  }
+
+  /* A phone held sideways is 375 px tall and the welcome card was 370 of that: the document
+     scrolled 13 px and the card's bottom edge hung off the screen. What to drag is the part a
+     player needs on arrival, so the sentence about how many sheets there are -- a teaser, and
+     still on the upright phone -- is the thing that goes, along with some of the padding. */
+  @media (max-height: 420px) {
+    .card p:last-of-type { display: none; }
+    .card { padding: 12px 14px; }
+    .card p { margin-bottom: 8px; }
+    .card li { margin: 2px 0; }
+    .card .go { min-height: 44px; }
+  }
+
 </style>
 </head>
 <body>

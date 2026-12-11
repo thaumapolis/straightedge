@@ -33,6 +33,7 @@ function note (text) {
 }
 
 const DESKTOP = { width: 1280, height: 800 };
+const COMPACT = { width: 667, height: 375 };
 const PORTRAIT = { width: 390, height: 844 };
 const LANDSCAPE = { width: 844, height: 390 };
 
@@ -42,6 +43,14 @@ const launchOptions = {
   env: { ...process.env },
   args: ENGINE === 'chromium' ? ['--allow-file-access-from-files'] : [],
 };
+
+// Anything whose own box is smaller than its content. A footer clipped at the screen edge reads
+// as a clean layout to a bottom-vs-innerHeight assertion: the box is on screen, its lines are not.
+async function clippedInFooter (page) {
+  return page.evaluate(() => [...document.querySelectorAll('footer, #rack, .controls, #readout')]
+    .filter((e) => e.scrollHeight - e.clientHeight > 2 || e.scrollWidth - e.clientWidth > 2)
+    .map((e) => `${e.id || e.className} ${e.scrollHeight}x${e.scrollWidth} in ${e.clientHeight}x${e.clientWidth}`));
+}
 
 async function openBrowser (pw) {
   const engine = pw[ENGINE] ?? pw.default?.[ENGINE];
@@ -388,7 +397,10 @@ if (!blocked) {
   }
 
   // ---- phone: touch reaches the app, and the layout keeps its promises ----
-  for (const [name, viewport] of [['portrait', PORTRAIT], ['landscape', LANDSCAPE]]) {
+  // 667x375 is a real phone held sideways and the tightest budget the rail ever gets. Asserted,
+  // not baselined: four more pictures to review would buy nothing the numbers do not already hold.
+  for (const [name, viewport, shot] of [['portrait', PORTRAIT, true], ['landscape', LANDSCAPE, true],
+    ['compact landscape', COMPACT, false]]) {
     const { page, context } = await openPage(browser, viewport, true);
     console.log(`\n== phone ${name} ${viewport.width}x${viewport.height} ==`);
     ok('the device reports a coarse pointer', await page.evaluate(() => matchMedia('(pointer: coarse)').matches));
@@ -405,7 +417,7 @@ if (!blocked) {
     ok('the card fits the phone screen', card !== null && card.x >= -0.5 && card.y >= -0.5
       && card.right <= viewport.width + 1 && card.bottom <= viewport.height + 1,
       card === null ? 'no .card' : `${Math.round(card.w)}x${Math.round(card.h)} in ${viewport.width}x${viewport.height}`);
-    await frame(page, `phone-${name}-welcome`);
+    if (shot) await frame(page, `phone-${name}-welcome`);
 
     // A tap is the only way in on a phone: this proves touch reaches the app at all.
     await page.touchscreen.tap(viewport.width / 2, Math.min(viewport.height - 30, card.y + card.h - 24));
@@ -424,15 +436,21 @@ if (!blocked) {
     ok('every control is a tap target', small.length === 0, small.map((b) => `${b.label} ${b.w}x${b.h}`).join(', ') || `${buttons.length} controls`);
 
     const canvas = await rectOf(page, '#paper');
-    ok('the drawing still has room to be seen', canvas !== null && canvas.w > viewport.width * 0.8
-      && canvas.h > Math.min(viewport.height * 0.45, 300), `${Math.round(canvas?.w ?? 0)}x${Math.round(canvas?.h ?? 0)}`);
+    // Share of the screen the sheet gets, not share of the width: sideways the controls move to a
+    // rail beside the drawing, which is what stops the paper being height-starved. Whether the
+    // rig is legible is the px-per-centimetre check further down, next to the rack.
+    ok('the drawing keeps its share of the screen', canvas !== null
+      && canvas.w * canvas.h >= viewport.width * viewport.height * 0.4,
+      `${Math.round(canvas?.w ?? 0)}x${Math.round(canvas?.h ?? 0)} of ${viewport.width}x${viewport.height}`);
+    const clipped = await clippedInFooter(page);
+    ok('nothing in the footer is cut off', clipped.length === 0, clipped.join(' | '));
     // Same parking as the desktop frame: the ink and the golden are then both of one pose, and a
     // re-run on a busy machine compares against the same picture.
     await page.evaluate(() => window.straightedge.pose({ level: 'first-swing', theta: 0.55, playing: false }));
     const painted = await ink(page);
     ok('the phone paints the mechanism too', painted.colours > 40 && painted.pen > 100,
       `${painted.colours} tones, ${painted.pen} pen pixels`);
-    await frame(page, `phone-${name}-play`);
+    if (shot) await frame(page, `phone-${name}-play`);
 
     // The winning sheet on a phone, which the play frame above cannot show: the stamp only appears
     // once every gate is met, and a stamp is the widest thing the page paints. This is where a
@@ -444,7 +462,7 @@ if (!blocked) {
     const stamped = await page.evaluate(() => window.straightedge.state());
     ok(`the phone shows a won sheet too`, stamped.solved,
       `${stamped.hits.filter(Boolean).length} of ${stamped.gates} gates met`);
-    await frame(page, `phone-${name}-won`);
+    if (shot) await frame(page, `phone-${name}-won`);
 
     // The rack under a thumb: the sliders have to be big enough to hit, and a tap on the track has
     // to set a bar, because on a phone a tap is the only gesture a player has.
@@ -472,7 +490,21 @@ if (!blocked) {
     const rackSet = await page.evaluate(() => window.straightedge.state());
     ok('a thumb on the track sets the coupler', rackSet.knobs.coupler !== rackBefore.knobs.coupler,
       `${rackBefore.knobs.coupler} to ${rackSet.knobs.coupler} cm, readout ${rackSet.readout.join(' | ')}`);
-    await frame(page, `phone-${name}-rack`);
+    // The scale the player actually gets, measured where the page is tightest: the rack open, the
+    // sheet at its full 14 x 12 cm. The canvas-room check above runs before the rack exists, so it
+    // could never see this -- the state that costs the most height was the one never measured.
+    // The state that costs the most height is the one the checks above could not see: the rail with
+    // the rack open. It used to clip the readout and still report a tidy footer.
+    const railCut = await clippedInFooter(page);
+    ok('nothing in the rail is cut off with the rack open', railCut.length === 0, railCut.join(' | '));
+    const fitted = await page.evaluate(() => {
+      const d = window.straightedge.drawing();
+      const c = document.querySelector('#paper').getBoundingClientRect();
+      return { px: Math.min(c.width / (d.box.x1 - d.box.x0), c.height / (d.box.y1 - d.box.y0)) };
+    });
+    ok(`the drawing is big enough to read in ${name} with the rack open`, fitted.px >= 20,
+      `${fitted.px.toFixed(1)} px per cm`);
+    if (shot) await frame(page, `phone-${name}-rack`);
     await context.close();
   }
 
