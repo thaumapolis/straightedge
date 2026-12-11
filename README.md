@@ -36,7 +36,7 @@ Two of them are worth reading closely. **`crank: jams: 62% of the turn assembles
 
 ## What it gets right, and what it does not
 
-Measured by `nix develop --command bash tools/check.sh --browser`, in CI, on every push — 24 geometry checks and 43 browser checks:
+Measured by `nix develop --command bash tools/check.sh --browser`, in CI, on every push — 24 geometry checks and 56 browser checks:
 
 - The inversor's traced curve is **3.9e-14 cm off a straight line across a 13.30 cm stroke**: round-off, not a tolerance. `OP × OQ` measures 16.000000000 against the 16 the theorem asks for, and the line sits at x = 4.444444444 against `(R² − p²) / 2|OC|` = 4.444444444.
 - A jam is where the arithmetic says it is. On the inversor, **62.8% of the turn assembles** against **62.5%** computed from the bar lengths; on a non-Grashof four-bar the gaps are at the angles Grashof's rule names.
