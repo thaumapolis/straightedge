@@ -87,4 +87,22 @@ Re-run it after anything that changes the look, or the card keeps an old drawing
 | `src/app.js` | the page: pointer and touch, framing, and the check seam |
 | `tools/build.mjs` | the bundler that produces the single file |
 | `tools/check.sh` | the acceptance checklist, in one command |
+| `tools/design-search.mjs` | the sheet-5 study: a scan of bar lengths, not part of the build |
+| `tools/design-probe.mjs` | the same scan priced two ways: flatness, and the scale every legal rig draws at |
 | `tests/` | the geometry against closed-form answers; `tests/golden/` the accepted frames |
+
+### A fifth sheet, measured and not shipped
+
+A fifth sheet would hand the player the four bar lengths to choose, so Grashof's rule becomes a decision instead of a caption. `tools/design-probe.mjs` prices the two things that fight over it: how flat a curve the rack can reach, and how small the drawing has to be to show *any* rig the player might pick, since the crop cannot move while a puzzle is being solved (gates that slide when a bar changes say nothing about what improved).
+
+```console
+$ node tools/design-probe.mjs          # about 50 s, no browser
+ground 7 cm; the flattest 4 cm of the pen; a 1280x800 desktop stage is 1025x575 CSS px
+rivet  best (crank/coupler/rocker)         flat mm   rack span cm        desktop px/cm  phone px/cm
+  0.4    2.0 / 11.9 / 9.0     0.0619   20.7 x 13.8       28.5 (5cm=142px)   15.4
+  0.5    1.8 / 11.7 / 8.1     0.0476   20.6 x 14.2       27.6 (5cm=138px)   15.5
+  0.6    1.8 / 11.6 / 8.2     0.0369   21.6 x 15.3       25.6 (5cm=128px)   14.8
+  0.7    1.7 / 12.0 / 8.6     0.0260   23.0 x 16.4       23.8 (5cm=119px)   13.9
+```
+
+Observed 2026-12-11 on node 24.22.1. Flatness improves 0.0619 / 0.0260 = 2.4x from rivet 0.4 to 0.7, and every row clears sheet 3's shipped 0.38 mm by more than 6x, so the geometry is not the open question -- 0.38 / 0.0619 = 6.1x is already a wide margin. The open question is the picture: the rack's full legal span is 23 x 16.4 cm, which draws a chosen rig at 23.8 px/cm on a 1280 px desktop and 13.9 on a 390 px phone, and a fifth sheet has to read as drafting at that scale, not as a diagram of one. Re-run the probe before designing from these numbers; they are not in the build or the checks.
